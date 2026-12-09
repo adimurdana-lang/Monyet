@@ -1226,6 +1226,45 @@ dd {
     gap: 10px;
 }
 
+.incoming-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.incoming-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--ok-bg);
+    color: var(--ok);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.incoming-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.modal-card.is-vibrating {
+    animation: modal-vibrate 480ms var(--ease) 2;
+}
+
+@keyframes modal-vibrate {
+    0%, 100% { transform: translateX(0); }
+    18% { transform: translateX(-5px); }
+    36% { transform: translateX(5px); }
+    54% { transform: translateX(-4px); }
+    72% { transform: translateX(4px); }
+    88% { transform: translateX(-2px); }
+}
+
 /* ==========================================
    SEGMENTED CONTROL BAR
    ========================================== */

@@ -275,11 +275,194 @@
         <div class="empty-box">Tidak ada perangkat yang diblokir saat ini.</div>
     {% endif %}
 </section>
+
+<!-- Pop-up Panggilan Tugas Baru (khusus saat petugas Tersedia) -->
+<dialog id="incoming-task-dialog" class="app-modal" aria-labelledby="incoming-title">
+    <div class="modal-card" id="incoming-modal-card">
+        <div class="incoming-head">
+            <span class="incoming-badge">
+                <i class="incoming-dot" aria-hidden="true"></i>
+                <span id="incoming-badge-text">Panggilan baru</span>
+            </span>
+            <span class="dist-black-pill" id="incoming-dist">0 m</span>
+        </div>
+
+        <div>
+            <h2 id="incoming-title" class="modal-title">Barang diambil monyet</h2>
+            <p id="incoming-sub" class="modal-desc"></p>
+        </div>
+
+        <dl class="modal-summary">
+            <div>
+                <dt>Barang</dt>
+                <dd id="incoming-barang">-</dd>
+            </div>
+            <div>
+                <dt>Pakaian</dt>
+                <dd id="incoming-pakaian">-</dd>
+            </div>
+            <div>
+                <dt>Patokan</dt>
+                <dd id="incoming-catatan">-</dd>
+            </div>
+        </dl>
+
+        <div class="modal-actions">
+            <form id="incoming-accept-form" method="POST" action="">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="aksi" value="ambil">
+                <button type="submit" class="btn-black-pill">Menuju lokasi</button>
+            </form>
+            <button type="button" id="incoming-close-btn" class="btn-outline-pill">Lihat di daftar</button>
+        </div>
+    </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
     const versiAwal = {{ versi|tojson }};
+    const pawangId = {{ pawang.id|tojson }};
+    const pawangSiapAwal = {{ pawang_siap|tojson }};
+    const tugasMenungguAwal = {{ tugas_menunggu|tojson }};
+    const seenStorageKey = `sipawang_seen_tasks_${pawangId}`;
+
+    const incomingDlg = document.getElementById("incoming-task-dialog");
+    const incomingCard = document.getElementById("incoming-modal-card");
+    const incomingBadgeText = document.getElementById("incoming-badge-text");
+    const incomingDist = document.getElementById("incoming-dist");
+    const incomingTitle = document.getElementById("incoming-title");
+    const incomingSub = document.getElementById("incoming-sub");
+    const incomingBarang = document.getElementById("incoming-barang");
+    const incomingPakaian = document.getElementById("incoming-pakaian");
+    const incomingCatatan = document.getElementById("incoming-catatan");
+    const incomingAcceptForm = document.getElementById("incoming-accept-form");
+    const incomingCloseBtn = document.getElementById("incoming-close-btn");
+
+    let butuhReloadSetelahTutup = false;
+    let audioCtx = null;
+
+    function bukaAudio() {
+        if (audioCtx) return;
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        try {
+            audioCtx = new Ctx();
+        } catch (err) {
+            // Abaikan jika browser memblokir AudioContext
+        }
+    }
+
+    window.addEventListener("pointerdown", bukaAudio, { once: true });
+    window.addEventListener("keydown", bukaAudio, { once: true });
+
+    function bunyikanNotif() {
+        try {
+            if (!audioCtx) bukaAudio();
+            if (!audioCtx) return;
+            if (audioCtx.state === "suspended") {
+                audioCtx.resume();
+            }
+            const now = audioCtx.currentTime;
+            [660, 880].forEach((freq, idx) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+                gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+                gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.14 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.12);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + idx * 0.14);
+                osc.stop(now + idx * 0.14 + 0.13);
+            });
+        } catch (err) {
+            // Abaikan jika autoplay diblokir browser
+        }
+    }
+
+    function getarkanPerangkat() {
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+            try {
+                navigator.vibrate([260, 110, 260, 110, 360]);
+            } catch (err) {
+                // Abaikan jika perangkat tidak mendukung getar
+            }
+        }
+        if (incomingCard) {
+            incomingCard.classList.remove("is-vibrating");
+            void incomingCard.offsetWidth;
+            incomingCard.classList.add("is-vibrating");
+        }
+    }
+
+    function bacaSeenIds() {
+        try {
+            const raw = sessionStorage.getItem(seenStorageKey);
+            const arr = raw ? JSON.parse(raw) : [];
+            return new Set(Array.isArray(arr) ? arr : []);
+        } catch (err) {
+            return new Set();
+        }
+    }
+
+    function simpanSeenIds(idSet) {
+        try {
+            sessionStorage.setItem(seenStorageKey, JSON.stringify(Array.from(idSet).slice(-40)));
+        } catch (err) {
+            // Abaikan jika storage penuh
+        }
+    }
+
+    const seenTaskIds = bacaSeenIds();
+
+    function tampilkanPopupTugas(task, perluReload) {
+        if (!incomingDlg || !task) return;
+        seenTaskIds.add(task.id);
+        simpanSeenIds(seenTaskIds);
+        butuhReloadSetelahTutup = Boolean(perluReload);
+
+        incomingBadgeText.textContent = task.ditugaskan_ke_saya ? "Ditugaskan ke kamu" : "Panggilan baru";
+        incomingDist.textContent = `${task.jarak_meter} m`;
+        incomingTitle.textContent = `Laporan #${task.id} masuk`;
+        incomingSub.textContent = `Diterima ${task.created_at}. Segera konfirmasi jika siap menuju titik pelapor.`;
+        incomingBarang.textContent = task.jenis_barang;
+        incomingPakaian.textContent = task.ciri_pakaian
+            ? `Baju ${task.warna_baju} · ${task.ciri_pakaian}`
+            : `Baju ${task.warna_baju}`;
+        incomingCatatan.textContent = task.catatan || "Tidak ada patokan";
+        incomingAcceptForm.action = `/petugas/aksi/${task.id}`;
+
+        if (!incomingDlg.open && typeof incomingDlg.showModal === "function") {
+            incomingDlg.showModal();
+        }
+        getarkanPerangkat();
+        bunyikanNotif();
+    }
+
+    if (incomingDlg && incomingCloseBtn) {
+        const tutupModal = () => {
+            incomingDlg.close();
+            if (butuhReloadSetelahTutup) {
+                window.location.reload();
+            }
+        };
+        incomingCloseBtn.addEventListener("click", tutupModal);
+        incomingDlg.addEventListener("click", (e) => {
+            if (e.target === incomingDlg) tutupModal();
+        });
+    }
+
+    // Jika petugas berstatus Tersedia dan ada tugas menunggu yang belum pernah di-popup
+    if (pawangSiapAwal && tugasMenungguAwal.length > 0) {
+        const baru = tugasMenungguAwal.find((t) => !seenTaskIds.has(t.id));
+        if (baru) {
+            tampilkanPopupTugas(baru, false);
+        }
+    }
+
+    let versiTerakhir = versiAwal;
     const timerDash = setInterval(async () => {
         try {
             const resp = await fetch("{{ url_for('api_versi_dashboard') }}", {
@@ -287,13 +470,23 @@
             });
             if (!resp.ok) return;
             const d = await resp.json();
-            if (d.versi && d.versi !== versiAwal) {
+
+            if (d.pawang_tersedia && Array.isArray(d.tugas_menunggu)) {
+                const tugasBaru = d.tugas_menunggu.find((t) => !seenTaskIds.has(t.id));
+                if (tugasBaru) {
+                    versiTerakhir = d.versi || versiTerakhir;
+                    tampilkanPopupTugas(tugasBaru, true);
+                    return;
+                }
+            }
+
+            if (d.versi && d.versi !== versiTerakhir && !(incomingDlg && incomingDlg.open)) {
                 clearInterval(timerDash);
                 window.location.reload();
             }
         } catch (err) {
             // Abaikan error sementara saat polling
         }
-    }, 6000);
+    }, 4000);
 </script>
 {% endblock %}

@@ -418,6 +418,25 @@ def logout_pawang():
     return redirect(url_for("login_pawang"))
 
 
+def _ringkas_tugas_menunggu(pawang: Pawang, daftar_laporan: list[dict]) -> list[dict]:
+    """Menyiapkan ringkasan laporan 'menunggu' untuk pop-up notifikasi petugas."""
+    menunggu = [item for item in daftar_laporan if item["status"] == Laporan.STATUS_MENUNGGU]
+    menunggu.sort(key=lambda item: (item["id_pawang"] != pawang.id, -item["id"]))
+    return [
+        {
+            "id": item["id"],
+            "jenis_barang": item["jenis_barang"],
+            "warna_baju": item["warna_baju"],
+            "ciri_pakaian": item["ciri_pakaian"] or "",
+            "catatan": item["catatan"] or "",
+            "jarak_meter": round(item["jarak_sekarang"]),
+            "ditugaskan_ke_saya": item["id_pawang"] == pawang.id,
+            "created_at": item["created_at"].replace("T", " "),
+        }
+        for item in menunggu
+    ]
+
+
 @app.route("/petugas/dashboard")
 def dashboard_pawang():
     pawang = ambil_pawang_aktif()
@@ -429,6 +448,8 @@ def dashboard_pawang():
     log_selesai = sistem.ambil_log_selesai(pawang.area_tugas)
     ringkasan = sistem.ringkasan_area(pawang.area_tugas)
     sedang_bertugas = sistem.sedang_menangani_laporan(pawang.id)
+    pawang_siap = pawang.is_tersedia() and not sedang_bertugas
+    tugas_menunggu = _ringkas_tugas_menunggu(pawang, daftar_laporan) if pawang_siap else []
     versi = sistem.versi_dashboard(pawang)
     return render_template(
         "dashboard_pawang.html",
@@ -438,6 +459,8 @@ def dashboard_pawang():
         log_selesai=log_selesai,
         ringkasan=ringkasan,
         sedang_bertugas=sedang_bertugas,
+        pawang_siap=pawang_siap,
+        tugas_menunggu=tugas_menunggu,
         versi=versi,
     )
 
@@ -447,7 +470,19 @@ def api_versi_dashboard():
     pawang = ambil_pawang_aktif()
     if not pawang:
         return jsonify({"error": "unauthorized"}), 401
-    return jsonify({"versi": sistem.versi_dashboard(pawang)})
+    pawang_siap = pawang.is_tersedia() and not sistem.sedang_menangani_laporan(pawang.id)
+    tugas_menunggu = (
+        _ringkas_tugas_menunggu(pawang, sistem.ambil_laporan_untuk_pawang(pawang))
+        if pawang_siap
+        else []
+    )
+    return jsonify(
+        {
+            "versi": sistem.versi_dashboard(pawang),
+            "pawang_tersedia": pawang_siap,
+            "tugas_menunggu": tugas_menunggu,
+        }
+    )
 
 
 @app.route("/petugas/status-diri", methods=["POST"])
