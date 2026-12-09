@@ -1,8 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Masuk Petugas: SiPawang Bali{% endblock %}
+{% from "_macros.html" import lang_btn, theme_btn %}
+{% block title %}{{ t.login_title }}{% endblock %}
 
 {% block content %}
 <div class="login-screen">
+    <div class="login-top-tools">
+        {{ lang_btn(t) }}
+        {{ theme_btn(t) }}
+    </div>
+
     <div class="login-center">
         <div class="login-brand">
             <div class="login-logo-mark" aria-hidden="true">
@@ -11,35 +17,35 @@
                     <circle cx="12" cy="11.5" r="2.2"/>
                 </svg>
             </div>
-            <h1>Portal Petugas</h1>
-            <p class="login-sub">Masuk dengan akun pawang resmi area Uluwatu atau Sangeh.</p>
+            <h1>{{ t.login_h1 }}</h1>
+            <p class="login-sub">{{ t.login_sub }}</p>
         </div>
 
         <form action="{{ url_for('login_pawang') }}" method="POST" id="form-login" class="login-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
             <div class="login-field">
-                <label for="username" class="mini-label">Username</label>
+                <label for="username" class="mini-label">{{ t.lbl_username }}</label>
                 <input
                     type="text"
                     id="username"
                     name="username"
                     class="pill-input"
-                    placeholder="Masukkan username"
+                    placeholder="{{ t.ph_username }}"
                     required
                     autocomplete="username"
                 >
             </div>
 
             <div class="login-field">
-                <label for="password" class="mini-label">Password</label>
+                <label for="password" class="mini-label">{{ t.lbl_password }}</label>
                 <div class="password-wrap">
                     <input
                         type="password"
                         id="password"
                         name="password"
                         class="pill-input has-toggle"
-                        placeholder="Masukkan password"
+                        placeholder="{{ t.ph_password }}"
                         required
                         autocomplete="current-password"
                     >
@@ -47,7 +53,7 @@
                         type="button"
                         id="btn-toggle-pass"
                         class="pass-toggle"
-                        aria-label="Tampilkan password"
+                        aria-label="{{ t.show_pass }}"
                         aria-pressed="false"
                     >
                         <svg id="eye-open" class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -63,12 +69,12 @@
                 </div>
             </div>
 
-            <button type="submit" class="btn-black-pill login-submit">Masuk dashboard</button>
+            <button type="submit" class="btn-black-pill login-submit">{{ t.btn_login }}</button>
         </form>
     </div>
 
     <footer class="login-footer">
-        <p>SiPawang Bali · Akses terbatas petugas lapangan</p>
+        <p>{{ t.login_footer }}</p>
     </footer>
 </div>
 {% endblock %}
@@ -79,12 +85,14 @@
     const btnTogglePass = document.getElementById("btn-toggle-pass");
     const eyeOpen = document.getElementById("eye-open");
     const eyeClosed = document.getElementById("eye-closed");
+    const lblShowPass = {{ t.show_pass|tojson }};
+    const lblHidePass = {{ t.hide_pass|tojson }};
 
     btnTogglePass.addEventListener("click", () => {
         const showing = passInput.type === "text";
         passInput.type = showing ? "password" : "text";
         btnTogglePass.setAttribute("aria-pressed", String(!showing));
-        btnTogglePass.setAttribute("aria-label", showing ? "Tampilkan password" : "Sembunyikan password");
+        btnTogglePass.setAttribute("aria-label", showing ? lblShowPass : lblHidePass);
         eyeOpen.hidden = !showing;
         eyeClosed.hidden = showing;
     });

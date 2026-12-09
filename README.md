@@ -7,6 +7,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 ## Fitur Utama
 
 ### Pengunjung (Pelapor)
+- **Bilingual (ID / EN) & Light / Dark Mode:** Tombol ganti bahasa **Indonesia / English** (ramah wisatawan mancanegara) serta tema **Terang / Gelap** yang tersimpan otomatis di browser pada seluruh halaman.
 - **Deteksi Lokasi & Peta Interaktif:** Mendukung GPS perangkat dan 5 titik simulasi (Uluwatu, Sangeh, serta luar area untuk uji geofencing) dengan peta OpenStreetMap interaktif dan animasi alur 3 langkah (*Cek area -> Cari pawang -> Kunci terdekat*).
 - **Form Pelaporan Cepat:** Multi-pilih barang yang diambil (+ input custom `Lainnya`), 12 warna pakaian (+ `Lainnya`), ciri khas pakaian, patokan lokasi, serta unggah foto situasi dari kamera/galeri hingga 10 MB dengan pratinjau langsung.
 - **Pop-up Konfirmasi & Alur:** Sebelum dikirim, pelapor melihat ringkasan data dan 3 langkah penanganan berikutnya.
@@ -14,6 +15,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 
 ### Petugas (Pawang)
 - **Portal Terpisah:** URL petugas terpisah dari halaman pengunjung, tanpa tautan login di antarmuka pengunjung dan tanpa daftar akun demo di halaman login.
+- **Notifikasi Getar & Pop-up Panggilan Masuk:** Saat petugas berstatus **Tersedia** dan ada laporan baru masuk, dashboard otomatis menampilkan pop-up panggilan (dengan tombol langsung **Menuju lokasi**), getar perangkat (`navigator.vibrate`), animasi getar, serta nada singkat.
 - **Alur Kerja Terkunci Saat Bertugas:** Saat petugas mengambil laporan (**Menuju lokasi**), status otomatis berubah ke **Sedang sibuk** dan terkunci — petugas tidak dapat mengubah status ke **Tersedia** atau memproses laporan lain sampai laporan aktifnya diselesaikan (**Selesai** / **Palsu**).
 - **Antrean Area & Pembersihan Otomatis:** Seluruh laporan `menunggu` di area tugas terlihat oleh semua pawang area tersebut. Begitu laporan ditandai **Selesai**, **Dibatalkan**, atau **Palsu**, baris laporan aktif dan file fotonya langsung dibersihkan dari database/disk; laporan selesai dipindahkan ringkasannya ke **Log laporan selesai**.
 - **Kelola Perangkat Diblokir:** Melihat dan membuka blokir IP yang tercatat akibat laporan palsu atau pembatalan berulang.
@@ -58,20 +60,23 @@ UAS/
 │   ├── lokasi.py              # Class Lokasi (koordinat GPS & rumus jarak Haversine)
 │   ├── user.py                # Abstract class User + subclass Pelapor & Pawang
 │   └── laporan.py             # Class Laporan (enkapsulasi status & transisi sah)
-├── services/                  # Logika bisnis, database, & keamanan
+├── services/                  # Logika bisnis, database, bahasa, & keamanan
 │   ├── __init__.py
 │   ├── database.py            # Koneksi SQLite, skema 5 tabel, & seed petugas demo
+│   ├── i18n.py                # Kamus bahasa Indonesia & English (ID / EN)
 │   ├── keamanan.py            # Geofencing, CSRF, Honeypot, Rate Limit, Validasi Foto
 │   └── sistem_pawang.py       # Pencarian pawang terdekat, alur tugas, & log selesai
 ├── templates/                 # Template HTML (Jinja2)
+│   ├── _macros.html           # Macro tombol toggle bahasa (ID/EN) & tema (Light/Dark)
 │   ├── base.html              # Mobile app shell, sticky top bar, lightbox, & modal konfirmasi
 │   ├── index.html             # Halaman lapor cepat + peta interaktif pengunjung
 │   ├── status.html            # Halaman status laporan & peta posisi pawang
 │   ├── login_pawang.html      # Halaman login khusus petugas
 │   └── dashboard_pawang.html  # Dashboard kerja petugas lapangan
 └── static/
+    ├── favicon.svg            # Icon tab browser monokrom
     ├── css/
-    │   └── style.css          # Tema Monochrome Mobile-First (Figtree & JetBrains Mono)
+    │   └── style.css          # Tema Monochrome Mobile-First Light/Dark (Figtree & JetBrains Mono)
     └── uploads/
         └── .gitkeep           # Folder penyimpanan foto situasi (diabaikan oleh Git)
 ```

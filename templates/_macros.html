@@ -1,0 +1,26 @@
+{% macro lang_btn(t) %}
+<a
+    href="{{ url_for('ganti_bahasa', kode=t.lang_next) }}"
+    class="bar-pill-btn"
+    title="{{ t.lang_switch_title }}"
+    aria-label="{{ t.lang_switch_title }}"
+>{{ t.lang_switch_label }}</a>
+{% endmacro %}
+
+{% macro theme_btn(t) %}
+<button
+    type="button"
+    class="bar-icon-btn"
+    onclick="toggleTema()"
+    aria-label="{{ t.theme_toggle_aria }}"
+    title="{{ t.theme_toggle_aria }}"
+>
+    <svg class="ico ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <svg class="ico ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
+    </svg>
+</button>
+{% endmacro %}

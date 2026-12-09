@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Laporan Anda: SiPawang Bali{% endblock %}
+{% from "_macros.html" import lang_btn, theme_btn %}
+{% block title %}{{ t.status_title }}{% endblock %}
 
 {% block head_extra %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
@@ -7,23 +8,26 @@
 
 {% block topbar %}
 <header class="app-bar">
-    <a href="{{ url_for('halaman_utama') }}" class="bar-icon-btn" aria-label="Kembali">
+    <a href="{{ url_for('halaman_utama') }}" class="bar-icon-btn" aria-label="{{ t.back_aria }}">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 12H5M12 19l-7-7 7-7"/>
         </svg>
     </a>
-    <span class="bar-title">Laporan Anda</span>
-    <span class="bar-pill-mini">{{ laporan.area_wisata|title }}</span>
+    <span class="bar-title">{{ t.status_bar }}</span>
+    <div class="bar-tools">
+        {{ lang_btn(t) }}
+        {{ theme_btn(t) }}
+    </div>
 </header>
 {% endblock %}
 
 {% block content %}
-{% set label_status = {'menunggu': 'Menunggu', 'diproses': 'Menuju lokasi', 'selesai': 'Selesai'} %}
+{% set label_status = {'menunggu': t.st_menunggu, 'diproses': t.st_diproses, 'selesai': t.st_selesai} %}
 
 <div class="segment-bar" aria-label="Progres laporan">
-    <span class="seg-item {% if laporan.status == 'menunggu' %}is-active{% endif %}">1. Dilaporkan</span>
-    <span class="seg-item {% if laporan.status == 'diproses' %}is-active{% endif %}">2. Menuju lokasi</span>
-    <span class="seg-item {% if laporan.status == 'selesai' %}is-active{% endif %}">3. Selesai</span>
+    <span class="seg-item {% if laporan.status == 'menunggu' %}is-active{% endif %}">{{ t.step_1 }}</span>
+    <span class="seg-item {% if laporan.status == 'diproses' %}is-active{% endif %}">{{ t.step_2 }}</span>
+    <span class="seg-item {% if laporan.status == 'selesai' %}is-active{% endif %}">{{ t.step_3 }}</span>
 </div>
 
 <section class="map-stage">
@@ -35,7 +39,7 @@
         </svg>
         <div id="status-map" class="leaflet-canvas" aria-label="Peta posisi pelapor dan pawang"></div>
 
-        <span class="map-top-tag">{{ label_status.get(laporan.status, laporan.status) }}</span>
+        <span class="map-top-tag">{{ label_status.get(laporan.status, laporan.status) }} · {{ laporan.area_wisata|title }}</span>
 
         <div class="map-fab-stack">
             <a
@@ -43,8 +47,8 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 class="fab-circle"
-                aria-label="Buka Google Maps"
-                title="Buka Google Maps"
+                aria-label="{{ t.btn_open_gmaps }}"
+                title="{{ t.btn_open_gmaps }}"
             >
                 <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="3 11 22 2 13 21 11 13 3 11"/>
@@ -60,16 +64,16 @@
                     {% if laporan.nama_pawang %}
                         {{ laporan.nama_pawang }}
                     {% else %}
-                        Menunggu pawang kosong
+                        {{ t.waiting_handler }}
                     {% endif %}
                 </strong>
                 <span>
                     {% if laporan.status == 'menunggu' %}
-                        {{ laporan.pos_pawang or 'Laporan sudah masuk ke petugas' }}
+                        {{ laporan.pos_pawang or t.desc_menunggu }}
                     {% elif laporan.status == 'diproses' %}
-                        Sedang menuju posisimu sekarang
+                        {{ t.desc_diproses }}
                     {% else %}
-                        Penanganan selesai
+                        {{ t.desc_selesai }}
                     {% endif %}
                 </span>
             </div>
@@ -82,28 +86,28 @@
 
 <section class="detail-sheet">
     <div class="block-head">
-        <h2>Detail laporan</h2>
+        <h2>{{ t.detail_title }}</h2>
         <span class="mono-tag">{{ laporan.created_at.replace('T', ' ') }}</span>
     </div>
 
     <dl class="clean-dl">
         <div class="dl-row">
-            <dt>Barang diambil</dt>
-            <dd>{{ laporan.jenis_barang }}</dd>
+            <dt>{{ t.dl_item }}</dt>
+            <dd>{{ opt_label(laporan.jenis_barang) }}</dd>
         </div>
         <div class="dl-row">
-            <dt>Warna pakaian</dt>
-            <dd>{{ laporan.warna_baju }}</dd>
+            <dt>{{ t.dl_color }}</dt>
+            <dd>{{ opt_label(laporan.warna_baju) }}</dd>
         </div>
         {% if laporan.ciri_pakaian %}
             <div class="dl-row">
-                <dt>Ciri pakaian</dt>
-                <dd>{{ laporan.ciri_pakaian }}</dd>
+                <dt>{{ t.dl_trait }}</dt>
+                <dd>{{ opt_label(laporan.ciri_pakaian) }}</dd>
             </div>
         {% endif %}
         {% if laporan.catatan %}
             <div class="dl-row">
-                <dt>Patokan</dt>
+                <dt>{{ t.dl_landmark }}</dt>
                 <dd>{{ laporan.catatan }}</dd>
             </div>
         {% endif %}
@@ -114,7 +118,7 @@
         <div class="detail-photo">
             <img
                 src="{{ foto_url }}"
-                alt="Foto situasi laporan"
+                alt="{{ t.lightbox_alt }}"
                 onclick="bukaFotoPenuh('{{ foto_url }}')"
             >
             <button
@@ -128,7 +132,7 @@
                     <line x1="21" y1="3" x2="14" y2="10"/>
                     <line x1="3" y1="21" x2="10" y2="14"/>
                 </svg>
-                <span>Lihat penuh</span>
+                <span>{{ t.btn_full_photo }}</span>
             </button>
         </div>
     {% endif %}
@@ -140,23 +144,23 @@
             rel="noopener noreferrer"
             class="btn-black-pill"
         >
-            Buka titik di Google Maps
+            {{ t.btn_open_gmaps }}
         </a>
         {% if laporan.status in ('menunggu', 'diproses') %}
             <form
                 action="{{ url_for('batal_laporan', laporan_id=laporan.id) }}"
                 method="POST"
-                onsubmit="return konfirmasiSubmitForm(this, { title: 'Batalkan laporan?', desc: 'Pastikan barangmu sudah aman. Membatalkan laporan berulang kali dalam 1 jam dapat membatasi perangkatmu sementara.', confirmLabel: 'Ya, batalkan laporan', danger: true });"
+                onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });"
             >
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" class="btn-danger-pill">Batalkan laporan</button>
+                <button type="submit" class="btn-danger-pill">{{ t.btn_cancel_report }}</button>
             </form>
         {% endif %}
-        <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill">Kembali ke beranda</a>
+        <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill">{{ t.btn_back_home }}</a>
     </div>
 
     {% if laporan.status in ('menunggu', 'diproses') %}
-        <p class="auto-caption">Status diperbarui otomatis. Tetap di tempat aman dan jangan kejar monyet sendirian.</p>
+        <p class="auto-caption">{{ t.status_auto_note }}</p>
     {% endif %}
 </section>
 {% endblock %}
@@ -170,6 +174,7 @@
         const pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
         const pawangLng = {{ laporan.pawang_lng if laporan.pawang_lng is not none else 'null' }};
         const pawangNama = {{ (laporan.nama_pawang or '')|tojson }};
+        const labelTitikmu = {{ t.map_your_point|tojson }};
 
         const smap = L.map("status-map", {
             zoomControl: false,
@@ -193,7 +198,7 @@
         }
 
         L.marker([userLat, userLng], { icon: dotIcon("is-user"), zIndexOffset: 500 })
-            .bindTooltip("Titikmu", {
+            .bindTooltip(labelTitikmu, {
                 permanent: true,
                 direction: "bottom",
                 offset: [0, 10],

@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 from flask import (
     Flask,
     flash,
@@ -13,7 +14,14 @@ from flask import (
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import Laporan, Lokasi, Pelapor, Pawang
-from services import Database, SistemPawang, ValidasiKeamanan
+from services import (
+    LANG_VALID,
+    Database,
+    SistemPawang,
+    ValidasiKeamanan,
+    ambil_teks,
+    terjemahkan_nilai,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "static" / "uploads"
@@ -58,17 +66,41 @@ def csrf_valid() -> bool:
     return keamanan.cek_csrf(request.form.get("csrf_token"), session.get("csrf_token"))
 
 
+def ambil_bahasa() -> str:
+    lang = session.get("lang", "id")
+    return lang if lang in LANG_VALID else "id"
+
+
 @app.context_processor
 def suntik_global_template():
-    """Menyediakan CSRF token & ID laporan aktif (bersihkan otomatis jika sudah clear)."""
+    """Menyediakan CSRF token, bahasa (ID/EN), & ID laporan aktif."""
     last_id = session.get("last_laporan_id")
     if last_id and not sistem.laporan_masih_aktif(last_id):
         session.pop("last_laporan_id", None)
         last_id = None
+    lang = ambil_bahasa()
     return {
         "csrf_token": ambil_csrf_token(),
         "last_laporan_id": last_id,
+        "lang": lang,
+        "t": ambil_teks(lang),
+        "opt_label": lambda val: terjemahkan_nilai(val, lang),
     }
+
+
+@app.route("/lang/<kode>")
+def ganti_bahasa(kode: str):
+    """Mengubah bahasa tampilan (id / en) dan kembali ke halaman sebelumnya."""
+    if kode in LANG_VALID:
+        session["lang"] = kode
+    ref = request.referrer or ""
+    parsed = urlparse(ref)
+    if parsed.path and parsed.path.startswith("/") and (
+        not parsed.netloc or parsed.netloc == request.host
+    ):
+        tujuan = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        return redirect(tujuan)
+    return redirect(url_for("halaman_utama"))
 
 
 def ambil_pawang_aktif() -> Pawang | None:
@@ -418,16 +450,18 @@ def logout_pawang():
     return redirect(url_for("login_pawang"))
 
 
-def _ringkas_tugas_menunggu(pawang: Pawang, daftar_laporan: list[dict]) -> list[dict]:
+def _ringkas_tugas_menunggu(
+    pawang: Pawang, daftar_laporan: list[dict], lang: str = "id"
+) -> list[dict]:
     """Menyiapkan ringkasan laporan 'menunggu' untuk pop-up notifikasi petugas."""
     menunggu = [item for item in daftar_laporan if item["status"] == Laporan.STATUS_MENUNGGU]
     menunggu.sort(key=lambda item: (item["id_pawang"] != pawang.id, -item["id"]))
     return [
         {
             "id": item["id"],
-            "jenis_barang": item["jenis_barang"],
-            "warna_baju": item["warna_baju"],
-            "ciri_pakaian": item["ciri_pakaian"] or "",
+            "jenis_barang": terjemahkan_nilai(item["jenis_barang"], lang),
+            "warna_baju": terjemahkan_nilai(item["warna_baju"], lang),
+            "ciri_pakaian": terjemahkan_nilai(item["ciri_pakaian"] or "", lang),
             "catatan": item["catatan"] or "",
             "jarak_meter": round(item["jarak_sekarang"]),
             "ditugaskan_ke_saya": item["id_pawang"] == pawang.id,
@@ -449,7 +483,8 @@ def dashboard_pawang():
     ringkasan = sistem.ringkasan_area(pawang.area_tugas)
     sedang_bertugas = sistem.sedang_menangani_laporan(pawang.id)
     pawang_siap = pawang.is_tersedia() and not sedang_bertugas
-    tugas_menunggu = _ringkas_tugas_menunggu(pawang, daftar_laporan) if pawang_siap else []
+    lang = ambil_bahasa()
+    tugas_menunggu = _ringkas_tugas_menunggu(pawang, daftar_laporan, lang) if pawang_siap else []
     versi = sistem.versi_dashboard(pawang)
     return render_template(
         "dashboard_pawang.html",
@@ -471,8 +506,9 @@ def api_versi_dashboard():
     if not pawang:
         return jsonify({"error": "unauthorized"}), 401
     pawang_siap = pawang.is_tersedia() and not sistem.sedang_menangani_laporan(pawang.id)
+    lang = ambil_bahasa()
     tugas_menunggu = (
-        _ringkas_tugas_menunggu(pawang, sistem.ambil_laporan_untuk_pawang(pawang))
+        _ringkas_tugas_menunggu(pawang, sistem.ambil_laporan_untuk_pawang(pawang), lang)
         if pawang_siap
         else []
     )

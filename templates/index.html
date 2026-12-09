@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}SiPawang Bali: Panggil Pawang Uluwatu dan Sangeh{% endblock %}
+{% from "_macros.html" import lang_btn, theme_btn %}
+{% block title %}{{ t.index_title }}{% endblock %}
 
 {% block head_extra %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
@@ -7,43 +8,33 @@
 
 {% block topbar %}
 <header class="app-bar">
-    <span class="bar-icon-static" aria-hidden="true">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
-            <circle cx="12" cy="11" r="2.5"/>
-        </svg>
-    </span>
+    {{ lang_btn(t) }}
     <span class="bar-title">SiPawang</span>
-    <button type="button" id="btn-gps-top" class="bar-icon-btn" aria-label="Deteksi GPS" title="Deteksi GPS">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
-        </svg>
-    </button>
+    {{ theme_btn(t) }}
 </header>
 {% endblock %}
 
 {% block content %}
 
 <section class="hero-intro">
-    <h1>Barang diambil monyet? Laporkan sekarang!</h1>
+    <h1>{{ t.hero_h1 }}</h1>
     <span class="inline-black-pill" id="hero-area-pill">
-        <span id="hero-area-text">Khusus wilayah Uluwatu dan Sangeh</span>
+        <span id="hero-area-text">{{ t.hero_pill_init }}</span>
     </span>
-    <p class="intro-sub">Pilih titik lokasimu untuk melihat posisi pawang di peta dan memanggil yang terdekat. Gratis dari pengelola wisata.</p>
+    <p class="intro-sub">{{ t.hero_sub }}</p>
 </section>
 
-<div class="pill-rail" role="group" aria-label="Pilih lokasi GPS atau simulasi">
-    <button type="button" id="btn-gps" class="rail-pill">GPS</button>
+<div class="pill-rail" role="group" aria-label="{{ t.loc_group_aria }}">
+    <button type="button" id="btn-gps" class="rail-pill">{{ t.btn_gps }}</button>
     {% for key, item in preset_simulasi.items() %}
         <button
             type="button"
             class="rail-pill {% if key == 'luar_area' %}is-outside{% endif %}"
             data-lat="{{ item.lat }}"
             data-lng="{{ item.lng }}"
-            data-label="{{ item.label }}"
+            data-label="{{ opt_label(item.label) }}"
         >
-            {{ item.label }}
+            {{ opt_label(item.label) }}
         </button>
     {% endfor %}
 </div>
@@ -67,16 +58,16 @@
         <div class="scan-ring" id="scan-ring" aria-hidden="true"></div>
 
         <!-- Floating Top Tag -->
-        <span class="map-top-tag" id="map-top-tag">Pilih lokasi dulu</span>
+        <span class="map-top-tag" id="map-top-tag">{{ t.map_top_idle }}</span>
 
         <!-- Floating Right Circular Actions -->
         <div class="map-fab-stack">
-            <button type="button" id="btn-gps-fab" class="fab-circle" aria-label="Gunakan GPS" title="Gunakan GPS">
+            <button type="button" id="btn-gps-fab" class="fab-circle" aria-label="{{ t.btn_gps_aria }}" title="{{ t.btn_gps_aria }}">
                 <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="3 11 22 2 13 21 11 13 3 11"/>
                 </svg>
             </button>
-            <a href="#bagian-form" class="fab-circle" aria-label="Ke form laporan" title="Ke form laporan">
+            <a href="#bagian-form" class="fab-circle" aria-label="{{ t.btn_to_form_aria }}" title="{{ t.btn_to_form_aria }}">
                 <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 5v14M5 12l7 7 7-7"/>
                 </svg>
@@ -86,18 +77,18 @@
 
     <!-- Live Workflow Stepper Strip -->
     <div class="workflow-strip" id="workflow-strip" aria-live="polite">
-        <span class="wf-step" id="wf-1"><i>1</i>Cek area</span>
+        <span class="wf-step" id="wf-1"><i>1</i>{{ t.wf_1 }}</span>
         <span class="wf-arrow" aria-hidden="true">›</span>
-        <span class="wf-step" id="wf-2"><i>2</i>Cari pawang</span>
+        <span class="wf-step" id="wf-2"><i>2</i>{{ t.wf_2 }}</span>
         <span class="wf-arrow" aria-hidden="true">›</span>
-        <span class="wf-step" id="wf-3"><i>3</i>Kunci terdekat</span>
+        <span class="wf-step" id="wf-3"><i>3</i>{{ t.wf_3 }}</span>
     </div>
 
     <!-- Detected Pawangs Summary Drawer -->
     <div class="dispatch-panel" id="status-lokasi" aria-live="polite">
         <div class="dispatch-idle">
-            <strong>Belum ada titik dipilih</strong>
-            <p>Ketuk GPS atau pilih salah satu titik Uluwatu / Sangeh di atas untuk melihat posisi pawang di peta.</p>
+            <strong>{{ t.dispatch_idle_title }}</strong>
+            <p>{{ t.dispatch_idle_desc }}</p>
         </div>
     </div>
 </section>
@@ -116,30 +107,30 @@
 
     <section class="filter-block" id="blok-barang">
         <div class="block-head">
-            <h2>Barang yang diambil</h2>
-            <span class="block-hint">Boleh pilih lebih dari satu</span>
+            <h2>{{ t.sec_item_title }}</h2>
+            <span class="block-hint">{{ t.sec_item_hint }}</span>
         </div>
 
         <div class="choice-pills">
             {% for barang in barang_list %}
                 <label class="pill-choice">
-                    <input type="checkbox" name="jenis_barang" value="{{ barang }}">
-                    <span>{{ barang }}</span>
+                    <input type="checkbox" name="jenis_barang" value="{{ barang }}" data-label="{{ opt_label(barang) }}">
+                    <span>{{ opt_label(barang) }}</span>
                 </label>
             {% endfor %}
         </div>
 
-        <p id="err-barang" class="field-error" hidden>Pilih minimal satu barang yang diambil monyet.</p>
+        <p id="err-barang" class="field-error" hidden>{{ t.err_item }}</p>
 
         <div id="wrap-barang-lainnya" class="sub-input-wrap" hidden>
-            <label for="barang_lainnya" class="mini-label">Nama barang</label>
+            <label for="barang_lainnya" class="mini-label">{{ t.lbl_item_other }}</label>
             <input
                 type="text"
                 id="barang_lainnya"
                 name="barang_lainnya"
                 maxlength="45"
                 class="pill-input"
-                placeholder="Misal dompet, jam tangan, kunci motor"
+                placeholder="{{ t.ph_item_other }}"
             >
         </div>
     </section>
@@ -148,32 +139,32 @@
 
     <section class="filter-block">
         <div class="block-head">
-            <h2>Warna pakaianmu</h2>
-            <span class="block-hint">Pilih satu</span>
+            <h2>{{ t.sec_color_title }}</h2>
+            <span class="block-hint">{{ t.sec_color_hint }}</span>
         </div>
 
         <div class="choice-pills">
             {% for warna in warna_list %}
                 {% set slug = warna|lower|replace('-', '') %}
                 <label class="pill-choice">
-                    <input type="radio" name="warna_baju" value="{{ warna }}" required>
+                    <input type="radio" name="warna_baju" value="{{ warna }}" data-label="{{ opt_label(warna) }}" required>
                     <span>
                         <i class="color-dot dot-{{ slug }}" aria-hidden="true"></i>
-                        {{ warna }}
+                        {{ opt_label(warna) }}
                     </span>
                 </label>
             {% endfor %}
         </div>
 
         <div id="wrap-warna-lainnya" class="sub-input-wrap" hidden>
-            <label for="warna_lainnya" class="mini-label">Warna pakaian</label>
+            <label for="warna_lainnya" class="mini-label">{{ t.lbl_color_other }}</label>
             <input
                 type="text"
                 id="warna_lainnya"
                 name="warna_lainnya"
                 maxlength="40"
                 class="pill-input"
-                placeholder="Misal krem, biru dongker, motif batik"
+                placeholder="{{ t.ph_color_other }}"
             >
         </div>
     </section>
@@ -182,15 +173,15 @@
 
     <section class="filter-block">
         <div class="block-head">
-            <h2>Ciri khas pakaian</h2>
-            <span class="block-hint">Boleh pilih beberapa</span>
+            <h2>{{ t.sec_trait_title }}</h2>
+            <span class="block-hint">{{ t.sec_trait_hint }}</span>
         </div>
 
         <div class="choice-pills">
             {% for ciri in ciri_pakaian_opsi %}
                 <label class="pill-choice">
-                    <input type="checkbox" name="ciri_pakaian" value="{{ ciri }}">
-                    <span>{{ ciri }}</span>
+                    <input type="checkbox" name="ciri_pakaian" value="{{ ciri }}" data-label="{{ opt_label(ciri) }}">
+                    <span>{{ opt_label(ciri) }}</span>
                 </label>
             {% endfor %}
         </div>
@@ -202,7 +193,7 @@
                 name="ciri_pakaian_detail"
                 maxlength="80"
                 class="pill-input"
-                placeholder="Tambahan opsional, misal bawa payung biru atau celana jeans"
+                placeholder="{{ t.ph_trait_detail }}"
             >
         </div>
     </section>
@@ -211,19 +202,19 @@
 
     <section class="filter-block">
         <div class="block-head">
-            <h2>Patokan dan foto situasi</h2>
-            <span class="block-hint">Opsional</span>
+            <h2>{{ t.sec_note_title }}</h2>
+            <span class="block-hint">{{ t.sec_note_hint }}</span>
         </div>
 
         <div class="sub-input-wrap no-top">
-            <label for="catatan" class="mini-label">Patokan sekitar posisimu</label>
+            <label for="catatan" class="mini-label">{{ t.lbl_landmark }}</label>
             <input
                 type="text"
                 id="catatan"
                 name="catatan"
                 maxlength="120"
                 class="pill-input"
-                placeholder="Dekat gapura pura, monyet naik ke atap gazebo"
+                placeholder="{{ t.ph_landmark }}"
             >
         </div>
 
@@ -232,7 +223,7 @@
                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                 <circle cx="12" cy="13" r="4"/>
             </svg>
-            <p>Foto <strong>monyet yang mengambil barang Anda</strong>, arah larinya, atau <strong>lokasi sekitar Anda saat ini</strong> agar pawang lebih cepat menemukan.</p>
+            <p>{{ t.photo_note_html|safe }}</p>
         </div>
 
         <label for="foto" class="camera-card" id="upload-zone">
@@ -250,60 +241,60 @@
                     </svg>
                 </span>
                 <div>
-                    <strong>Buka kamera atau pilih foto</strong>
-                    <span>JPG, PNG, atau WEBP</span>
+                    <strong>{{ t.cam_cta }}</strong>
+                    <span>{{ t.cam_formats }}</span>
                 </div>
             </div>
             <div class="camera-preview" id="upload-preview" hidden>
-                <img id="preview-img" alt="Pratinjau foto situasi">
-                <button type="button" id="btn-hapus-foto" class="btn-remove-photo">Hapus foto</button>
+                <img id="preview-img" alt="{{ t.lightbox_alt }}">
+                <button type="button" id="btn-hapus-foto" class="btn-remove-photo">{{ t.btn_remove_photo }}</button>
             </div>
         </label>
     </section>
 
     <div class="cta-wrap">
         <button type="submit" id="btn-kirim" class="btn-black-pill" disabled>
-            Pilih lokasi dulu
+            {{ t.cta_pick_loc }}
         </button>
     </div>
 </form>
 
 <dialog id="confirm-submit-dialog" class="app-modal" aria-labelledby="submit-modal-title">
     <div class="modal-card">
-        <h2 id="submit-modal-title" class="modal-title">Apakah data laporan sudah benar?</h2>
-        <p class="modal-desc">Periksa kembali detail di bawah sebelum dikirim ke petugas.</p>
+        <h2 id="submit-modal-title" class="modal-title">{{ t.modal_sub_title }}</h2>
+        <p class="modal-desc">{{ t.modal_sub_desc }}</p>
 
         <dl class="modal-summary">
             <div>
-                <dt>Lokasi &amp; Pawang</dt>
+                <dt>{{ t.sum_loc }}</dt>
                 <dd id="sum-lokasi">-</dd>
             </div>
             <div>
-                <dt>Barang diambil</dt>
+                <dt>{{ t.sum_item }}</dt>
                 <dd id="sum-barang">-</dd>
             </div>
             <div>
-                <dt>Pakaianmu</dt>
+                <dt>{{ t.sum_outfit }}</dt>
                 <dd id="sum-pakaian">-</dd>
             </div>
             <div>
-                <dt>Patokan &amp; Foto</dt>
+                <dt>{{ t.sum_extra }}</dt>
                 <dd id="sum-tambahan">-</dd>
             </div>
         </dl>
 
         <div class="modal-flow">
-            <strong>Alur selanjutnya setelah dikirim:</strong>
+            <strong>{{ t.modal_flow_title }}</strong>
             <ol>
-                <li>Laporan langsung masuk ke pawang terdekat di area tersebut.</li>
-                <li>Kamu diarahkan ke halaman status untuk memantau konfirmasi pawang.</li>
-                <li>Tetap di titik aman dan jangan mengejar monyet sendirian.</li>
+                <li>{{ t.modal_flow_1 }}</li>
+                <li>{{ t.modal_flow_2 }}</li>
+                <li>{{ t.modal_flow_3 }}</li>
             </ol>
         </div>
 
         <div class="modal-actions">
-            <button type="button" id="btn-confirm-send" class="btn-black-pill">Sudah benar, kirim</button>
-            <button type="button" id="btn-cancel-send" class="btn-outline-pill">Periksa lagi</button>
+            <button type="button" id="btn-confirm-send" class="btn-black-pill">{{ t.modal_send_yes }}</button>
+            <button type="button" id="btn-cancel-send" class="btn-outline-pill">{{ t.modal_send_no }}</button>
         </div>
     </div>
 </dialog>
@@ -312,6 +303,7 @@
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
+    const TXT = {{ t|tojson }};
     const inputLat = document.getElementById("input-lat");
     const inputLng = document.getElementById("input-lng");
     const statusBox = document.getElementById("status-lokasi");
@@ -325,7 +317,6 @@
     const wf3 = document.getElementById("wf-3");
 
     const btnGps = document.getElementById("btn-gps");
-    const btnGpsTop = document.getElementById("btn-gps-top");
     const btnGpsFab = document.getElementById("btn-gps-fab");
     const tombolSimulasi = document.querySelectorAll(".pill-rail button[data-lat]");
 
@@ -417,14 +408,21 @@
     function kumpulkanRingkasan() {
         const barangList = Array.from(barangChecks)
             .filter((cb) => cb.checked)
-            .map((cb) => (cb.value === "Lainnya" && inputBarangLainnya.value.trim() ? `Lainnya (${inputBarangLainnya.value.trim()})` : cb.value));
+            .map((cb) => {
+                const lbl = cb.dataset.label || cb.value;
+                return cb.value === "Lainnya" && inputBarangLainnya.value.trim()
+                    ? `${lbl} (${inputBarangLainnya.value.trim()})`
+                    : lbl;
+            });
         const warnaChecked = document.querySelector('input[name="warna_baju"]:checked');
         const warnaLain = document.getElementById("warna_lainnya").value.trim();
-        let warnaText = warnaChecked ? warnaChecked.value : "-";
-        if (warnaText === "Lainnya" && warnaLain) {
-            warnaText = `Lainnya (${warnaLain})`;
+        let warnaText = warnaChecked ? (warnaChecked.dataset.label || warnaChecked.value) : "-";
+        if (warnaChecked && warnaChecked.value === "Lainnya" && warnaLain) {
+            warnaText = `${warnaText} (${warnaLain})`;
         }
-        const ciriList = Array.from(document.querySelectorAll('input[name="ciri_pakaian"]:checked')).map((cb) => cb.value);
+        const ciriList = Array.from(document.querySelectorAll('input[name="ciri_pakaian"]:checked')).map(
+            (cb) => cb.dataset.label || cb.value
+        );
         const ciriDetail = document.getElementById("ciri_pakaian_detail").value.trim();
         if (ciriDetail) ciriList.push(ciriDetail);
 
@@ -436,7 +434,7 @@
             : (infoAreaTerakhir || "-");
         document.getElementById("sum-barang").textContent = barangList.join(", ") || "-";
         document.getElementById("sum-pakaian").textContent = ciriList.length ? `${warnaText} · ${ciriList.join(", ")}` : warnaText;
-        document.getElementById("sum-tambahan").textContent = `${catatan || "Tanpa patokan"} · ${adaFoto ? "Foto terlampir" : "Tanpa foto"}`;
+        document.getElementById("sum-tambahan").textContent = `${catatan || TXT.sum_no_landmark} · ${adaFoto ? TXT.sum_has_photo : TXT.sum_no_photo}`;
     }
 
     formLapor.addEventListener("submit", (e) => {
@@ -550,7 +548,7 @@
             icon: dotIcon("is-user", false),
             zIndexOffset: 500
         })
-            .bindTooltip("Posisimu", {
+            .bindTooltip(TXT.map_your_pos, {
                 permanent: true,
                 direction: "bottom",
                 offset: [0, 10],
@@ -566,9 +564,9 @@
         inputLat.value = numLat;
         inputLng.value = numLng;
 
-        mapTopTag.textContent = "Memindai area...";
+        mapTopTag.textContent = TXT.map_scanning;
         btnKirim.disabled = true;
-        btnKirim.textContent = "Memeriksa lokasi...";
+        btnKirim.textContent = TXT.cta_checking;
         setWorkflowState("is-active", null, null);
         triggerScanRing();
 
@@ -581,7 +579,7 @@
 
         statusBox.innerHTML = `
             <div class="dispatch-idle">
-                <strong>Memeriksa koordinat di peta</strong>
+                <strong>${TXT.dispatch_checking}</strong>
                 <p>${sumberLabel} (${numLat.toFixed(4)}, ${numLng.toFixed(4)})</p>
             </div>
         `;
@@ -594,8 +592,8 @@
             const data = await resp.json();
 
             if (!data.valid) {
-                heroAreaText.textContent = "Di luar wilayah Uluwatu & Sangeh";
-                mapTopTag.textContent = "Di luar jangkauan";
+                heroAreaText.textContent = TXT.hero_pill_outside;
+                mapTopTag.textContent = TXT.map_outside;
                 setWorkflowState("is-err", null, null);
 
                 if (map && userLayer && pawangLayer) {
@@ -612,25 +610,25 @@
 
                 statusBox.innerHTML = `
                     <div class="dispatch-idle is-err">
-                        <strong>Di luar area Uluwatu dan Sangeh</strong>
-                        <p>Layanan hanya aktif saat kamu berada di area Pura Uluwatu atau Sangeh Monkey Forest.</p>
+                        <strong>${TXT.dispatch_outside_title}</strong>
+                        <p>${TXT.dispatch_outside_desc}</p>
                     </div>
                 `;
                 btnKirim.disabled = true;
-                btnKirim.textContent = "Lokasi di luar area layanan";
+                btnKirim.textContent = TXT.cta_outside;
                 return;
             }
 
             // Beat 1 selesai: Area terverifikasi
-            heroAreaText.textContent = data.area_kode === "uluwatu" ? "Wilayah Uluwatu" : "Wilayah Sangeh";
+            heroAreaText.textContent = data.area_kode === "uluwatu" ? TXT.hero_pill_uluwatu : TXT.hero_pill_sangeh;
             infoAreaTerakhir = data.area_nama;
             infoPawangTerakhir = data.pawang_terdekat
                 ? `${data.pawang_terdekat.nama} · ${Math.round(data.pawang_terdekat.jarak_meter)} m`
-                : "Antrean prioritas";
-            mapTopTag.textContent = `${data.daftar_pawang.length} pawang di sekitar`;
+                : TXT.priority_queue;
+            mapTopTag.textContent = TXT.map_found_fmt.replace("{n}", data.daftar_pawang.length);
             setWorkflowState("is-done", "is-active", null);
 
-            // Beat 2: Munculkan titik semua pawang pada peta (tanpa menggambar ulang marker user)
+            // Beat 2: Munculkan titik semua pawang pada peta
             const t1 = setTimeout(() => {
                 if (map && pawangLayer) {
                     pawangLayer.clearLayers();
@@ -697,8 +695,8 @@
                     .map((p) => {
                         const jarak = Math.round(p.jarak_meter);
                         const statusBadge = p.is_terdekat
-                            ? `<span class="pawang-pill is-picked">Terdekat · ${jarak} m</span>`
-                            : `<span class="pawang-pill">${p.status === "sibuk" ? "Sibuk" : `${jarak} m`}</span>`;
+                            ? `<span class="pawang-pill is-picked">${TXT.nearest_fmt.replace("{m}", jarak)}</span>`
+                            : `<span class="pawang-pill">${p.status === "sibuk" ? TXT.busy_label : `${jarak} m`}</span>`;
                         return `
                             <div class="pawang-row ${p.is_terdekat ? "is-picked" : ""}">
                                 <div>
@@ -714,28 +712,28 @@
                 statusBox.innerHTML = `
                     <div class="pawang-found-head">
                         <span>${data.area_nama}</span>
-                        <span class="mono-tag">${data.jumlah_tersedia} siap</span>
+                        <span class="mono-tag">${TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia)}</span>
                     </div>
                     <div class="pawang-list">${listHtml}</div>
                 `;
 
                 btnKirim.disabled = false;
                 btnKirim.textContent = data.pawang_terdekat
-                    ? `Panggil ${data.pawang_terdekat.nama}`
-                    : "Kirim ke antrean pawang";
+                    ? TXT.cta_call_fmt.replace("{name}", data.pawang_terdekat.nama)
+                    : TXT.cta_queue;
             }, 640);
             animTimers.push(t2);
         } catch (err) {
             setWorkflowState("is-err", null, null);
-            mapTopTag.textContent = "Server offline";
+            mapTopTag.textContent = TXT.map_offline;
             statusBox.innerHTML = `
                 <div class="dispatch-idle is-err">
-                    <strong>Server lokal belum aktif</strong>
-                    <p>Pastikan terminal <code>python app.py</code> masih berjalan lalu coba lagi.</p>
+                    <strong>${TXT.dispatch_offline_title}</strong>
+                    <p>${TXT.dispatch_offline_desc}</p>
                 </div>
             `;
             btnKirim.disabled = true;
-            btnKirim.textContent = "Hubungkan server dulu";
+            btnKirim.textContent = TXT.cta_offline;
         }
     }
 
@@ -743,23 +741,23 @@
         if (!navigator.geolocation) {
             statusBox.innerHTML = `
                 <div class="dispatch-idle is-err">
-                    <strong>Browser tidak mendukung GPS</strong>
-                    <p>Pilih salah satu titik simulasi Uluwatu atau Sangeh di atas.</p>
+                    <strong>${TXT.dispatch_no_gps_title}</strong>
+                    <p>${TXT.dispatch_no_gps_desc}</p>
                 </div>
             `;
             return;
         }
         clearActivePills();
         btnGps.classList.add("is-active");
-        mapTopTag.textContent = "Meminta GPS...";
+        mapTopTag.textContent = TXT.map_gps_ask;
         navigator.geolocation.getCurrentPosition(
-            (pos) => verifikasiLokasi(pos.coords.latitude, pos.coords.longitude, "GPS perangkat"),
+            (pos) => verifikasiLokasi(pos.coords.latitude, pos.coords.longitude, TXT.btn_gps),
             () => {
-                mapTopTag.textContent = "GPS ditolak";
+                mapTopTag.textContent = TXT.map_gps_denied;
                 statusBox.innerHTML = `
                     <div class="dispatch-idle is-err">
-                        <strong>Izin GPS ditolak</strong>
-                        <p>Gunakan tombol simulasi Uluwatu atau Sangeh di atas untuk mencoba.</p>
+                        <strong>${TXT.dispatch_denied_title}</strong>
+                        <p>${TXT.dispatch_denied_desc}</p>
                     </div>
                 `;
             },
@@ -768,7 +766,6 @@
     }
 
     btnGps.addEventListener("click", jalankanGps);
-    btnGpsTop.addEventListener("click", jalankanGps);
     btnGpsFab.addEventListener("click", jalankanGps);
 
     tombolSimulasi.forEach((btn) => {

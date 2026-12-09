@@ -1,10 +1,19 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{% block title %}SiPawang Bali{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem("sipawang_theme") === "dark") {
+                    document.documentElement.dataset.theme = "dark";
+                }
+            } catch (err) {}
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
@@ -35,24 +44,24 @@
             </main>
 
             {% if not is_halaman_petugas %}
-                <nav class="float-dock" aria-label="Navigasi pengunjung">
+                <nav class="float-dock" aria-label="{{ t.nav_label }}">
                     <a
                         href="{{ url_for('halaman_utama') }}"
                         class="dock-btn {% if request.endpoint == 'halaman_utama' %}is-active{% endif %}"
-                        aria-label="Lapor"
+                        aria-label="{{ t.nav_report }}"
                     >
                         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M3 10.5L12 3l9 7.5"/>
                             <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
                         </svg>
-                        <span>Lapor</span>
+                        <span>{{ t.nav_report }}</span>
                     </a>
 
                     {% if last_laporan_id %}
                         <a
                             href="{{ url_for('status_laporan', laporan_id=last_laporan_id) }}"
                             class="dock-btn {% if request.endpoint == 'status_laporan' %}is-active{% endif %}"
-                            aria-label="Status"
+                            aria-label="{{ t.nav_status }}"
                         >
                             <span class="dock-badge-wrap">
                                 <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -61,15 +70,15 @@
                                 </svg>
                                 <i class="dock-live-dot" aria-hidden="true"></i>
                             </span>
-                            <span>Status</span>
+                            <span>{{ t.nav_status }}</span>
                         </a>
                     {% else %}
-                        <span class="dock-btn is-disabled" aria-disabled="true" title="Belum ada laporan aktif">
+                        <span class="dock-btn is-disabled" aria-disabled="true" title="{{ t.nav_status_empty }}">
                             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
                                 <circle cx="12" cy="11" r="2.5"/>
                             </svg>
-                            <span>Status</span>
+                            <span>{{ t.nav_status }}</span>
                         </span>
                     {% endif %}
                 </nav>
@@ -77,31 +86,44 @@
         </div>
     </div>
 
-    <dialog id="photo-lightbox" class="photo-lightbox" aria-label="Pratinjau foto penuh">
+    <dialog id="photo-lightbox" class="photo-lightbox" aria-label="{{ t.lightbox_label }}">
         <div class="lightbox-body">
-            <button type="button" id="btn-close-lightbox" class="lightbox-close" aria-label="Tutup">
+            <button type="button" id="btn-close-lightbox" class="lightbox-close" aria-label="{{ t.btn_close }}">
                 <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
             </button>
-            <img id="lightbox-img" alt="Foto situasi penuh">
+            <img id="lightbox-img" alt="{{ t.lightbox_alt }}">
         </div>
     </dialog>
 
     <dialog id="confirm-action-dialog" class="app-modal" aria-labelledby="confirm-action-title">
         <div class="modal-card">
-            <h2 id="confirm-action-title" class="modal-title">Konfirmasi</h2>
+            <h2 id="confirm-action-title" class="modal-title">{{ t.confirm_title }}</h2>
             <p id="confirm-action-desc" class="modal-desc"></p>
             <div class="modal-actions">
-                <button type="button" id="confirm-action-yes" class="btn-black-pill">Ya, lanjutkan</button>
-                <button type="button" id="confirm-action-no" class="btn-outline-pill">Kembali</button>
+                <button type="button" id="confirm-action-yes" class="btn-black-pill">{{ t.confirm_yes }}</button>
+                <button type="button" id="confirm-action-no" class="btn-outline-pill">{{ t.confirm_no }}</button>
             </div>
         </div>
     </dialog>
 
     <script>
         (function () {
+            window.toggleTema = function () {
+                const isDark = document.documentElement.dataset.theme === "dark";
+                const next = isDark ? "light" : "dark";
+                if (next === "dark") {
+                    document.documentElement.dataset.theme = "dark";
+                } else {
+                    delete document.documentElement.dataset.theme;
+                }
+                try {
+                    localStorage.setItem("sipawang_theme", next);
+                } catch (err) {}
+            };
+
             const lightbox = document.getElementById("photo-lightbox");
             const lightboxImg = document.getElementById("lightbox-img");
             const btnClose = document.getElementById("btn-close-lightbox");
@@ -135,14 +157,14 @@
 
             window.mintaKonfirmasi = function (opts) {
                 if (!confirmDlg || typeof confirmDlg.showModal !== "function") {
-                    if (window.confirm(opts.desc || opts.title || "Lanjutkan?")) {
+                    if (window.confirm(opts.desc || opts.title || {{ t.confirm_title|tojson }})) {
                         opts.onConfirm && opts.onConfirm();
                     }
                     return;
                 }
-                confirmTitle.textContent = opts.title || "Konfirmasi";
+                confirmTitle.textContent = opts.title || {{ t.confirm_title|tojson }};
                 confirmDesc.textContent = opts.desc || "";
-                confirmYes.textContent = opts.confirmLabel || "Ya, lanjutkan";
+                confirmYes.textContent = opts.confirmLabel || {{ t.confirm_yes|tojson }};
                 confirmYes.className = opts.danger ? "btn-danger-pill is-tall" : "btn-black-pill";
                 pendingConfirmFn = opts.onConfirm || null;
                 confirmDlg.showModal();
