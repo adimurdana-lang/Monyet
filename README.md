@@ -125,19 +125,3 @@ UAS/
 5. Buka di browser:
    - **Pengunjung (User):** `http://127.0.0.1:5000/`
    - **Petugas (Pawang):** `http://127.0.0.1:5000/petugas/login`
-
----
-
-## Deploy Online di Render (Opsi 2 — Auto-Deploy dari GitHub)
-
-Proyek ini sudah dilengkapi `render.yaml` dan `gunicorn` agar bisa langsung di-online-kan gratis dari repository GitHub:
-
-1. Push proyek ini ke repository GitHub kamu.
-2. Buka [dashboard.render.com](https://dashboard.render.com) dan login dengan akun GitHub.
-3. Klik **New +** -> **Blueprint** (atau **Web Service**), lalu hubungkan ke repository GitHub proyek ini.
-4. Render akan otomatis membaca `render.yaml` (`buildCommand: pip install -r requirements.txt`, `startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4`) dan mengisi `FLASK_SECRET_KEY` secara acak.
-5. Klik **Deploy** dan tunggu hingga status menjadi **Live**.
-
-> **Catatan Free Tier Render:**
-> - Server akan masuk mode tidur jika tidak ada akses selama ~15 menit (butuh ~30–50 detik saat pertama kali dibuka kembali).
-> - Disk free tier bersifat sementara (*ephemeral*), sehingga saat server restart/deploy ulang, `database.db` dan file foto upload direset kembali ke kondisi awal (4 akun demo otomatis dibuat ulang).
