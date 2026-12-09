@@ -101,7 +101,7 @@ UAS/
 
 1. Clone repository atau masuk ke folder proyek:
    ```bash
-   cd E:/Kuliah/PBO/UAS
+   cd (directory kamu)
    ```
 2. *(Opsional)* Buat dan aktifkan virtual environment:
    ```bash
