@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block title %}Dashboard {{ pawang.nama }}: SiPawang Bali{% endblock %}
+
+{% block topbar %}
+<header class="app-bar">
+    <span class="bar-pill-mini">{{ pawang.area_tugas|title }}</span>
+    <span class="bar-title">Dashboard petugas</span>
+    <form action="{{ url_for('logout_pawang') }}" method="POST" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="bar-text-btn">Keluar</button>
+    </form>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set label_status = {'menunggu': 'Menunggu', 'diproses': 'Menuju lokasi'} %}
+
+<!-- Profil Petugas + Toggle Ketersediaan -->
+<section class="petugas-card">
+    <div class="petugas-info">
+        <h1>{{ pawang.nama }}</h1>
+        <p>{{ pawang.pos_jaga }}</p>
+    </div>
+
+    <div class="segment-bar duty-segment">
+        <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="status" value="tersedia">
+            <button
+                type="submit"
+                class="seg-btn {% if pawang.is_tersedia() %}is-active{% endif %}"
+                {% if sedang_bertugas %}disabled title="Selesaikan laporan aktif dulu"{% endif %}
+            >
+                Tersedia
+            </button>
+        </form>
+        <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="status" value="sibuk">
+            <button type="submit" class="seg-btn {% if not pawang.is_tersedia() %}is-active{% endif %}">Sedang sibuk</button>
+        </form>
+    </div>
+    {% if sedang_bertugas %}
+        <p class="duty-lock-note">Status terkunci Sibuk hingga laporan aktif selesai ditangani.</p>
+    {% endif %}
+</section>
+
+<!-- Ringkasan Angka Area -->
+<section class="stat-strip" aria-label="Ringkasan area">
+    <div class="stat-box">
+        <strong>{{ ringkasan.aktif }}</strong>
+        <span>Aktif</span>
+    </div>
+    <div class="stat-box">
+        <strong>{{ ringkasan.selesai }}</strong>
+        <span>Selesai</span>
+    </div>
+    <div class="stat-box">
+        <strong>{{ daftar_blokir|length }}</strong>
+        <span>Diblokir</span>
+    </div>
+</section>
+
+<!-- Seksi 1: Perlu Ditangani -->
+<section class="filter-block">
+    <div class="block-head">
+        <h2>Perlu ditangani</h2>
+        <span class="mono-tag">Otomatis</span>
+    </div>
+
+    {% if daftar_laporan %}
+        <div class="call-list">
+            {% for item in daftar_laporan %}
+                <article class="call-card">
+                    <div class="call-top">
+                        <div>
+                            <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
+                            <h3>{{ item.jenis_barang }}</h3>
+                        </div>
+                        <span class="dist-black-pill">{{ item.jarak_sekarang|round|int }} m</span>
+                    </div>
+
+                    <div class="call-pills">
+                        <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
+                        {% if item.status == 'menunggu' %}
+                            {% if item.id_pawang == pawang.id %}
+                                <span class="mini-pill">Ditugaskan ke kamu</span>
+                            {% elif item.id_pawang %}
+                                <span class="mini-pill">Ditugaskan ke {{ item.nama_pawang }}</span>
+                            {% else %}
+                                <span class="mini-pill">Antrean</span>
+                            {% endif %}
+                        {% endif %}
+                        <span class="mini-pill">Baju {{ item.warna_baju }}</span>
+                        {% if item.ciri_pakaian %}
+                            <span class="mini-pill">{{ item.ciri_pakaian }}</span>
+                        {% endif %}
+                    </div>
+
+                    {% if item.catatan %}
+                        <p class="call-note">Patokan: {{ item.catatan }}</p>
+                    {% endif %}
+
+                    {% if item.foto_filename %}
+                        {% set foto_url = url_for('static', filename='uploads/' ~ item.foto_filename) %}
+                        <div class="call-photo">
+                            <img
+                                src="{{ foto_url }}"
+                                alt="Foto situasi #{{ item.id }}"
+                                onclick="bukaFotoPenuh('{{ foto_url }}')"
+                            >
+                            <button
+                                type="button"
+                                class="btn-photo-full"
+                                onclick="bukaFotoPenuh('{{ foto_url }}')"
+                            >
+                                <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="15 3 21 3 21 9"/>
+                                    <polyline points="9 21 3 21 3 15"/>
+                                    <line x1="21" y1="3" x2="14" y2="10"/>
+                                    <line x1="3" y1="21" x2="10" y2="14"/>
+                                </svg>
+                                <span>Lihat penuh</span>
+                            </button>
+                        </div>
+                    {% endif %}
+
+                    <div class="call-actions">
+                        <a
+                            href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="act-pill act-outline"
+                        >
+                            Buka peta
+                        </a>
+
+                        {% if item.status == 'menunggu' %}
+                            <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="aksi" value="ambil">
+                                <button
+                                    type="submit"
+                                    class="act-pill act-black"
+                                    {% if sedang_bertugas %}disabled title="Selesaikan laporan aktif dulu"{% endif %}
+                                >
+                                    Menuju lokasi
+                                </button>
+                            </form>
+                        {% endif %}
+
+                        {% set kunci_laporan_lain = sedang_bertugas and item.status == 'menunggu' %}
+                        <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="aksi" value="selesai">
+                            <button
+                                type="submit"
+                                class="act-pill act-black"
+                                {% if kunci_laporan_lain %}disabled title="Selesaikan laporan aktif dulu"{% endif %}
+                            >
+                                Selesai
+                            </button>
+                        </form>
+
+                        <form
+                            action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
+                            method="POST"
+                            class="inline-form"
+                            onsubmit="return konfirmasiSubmitForm(this, { title: 'Tandai laporan palsu?', desc: 'Laporan #{{ item.id }} akan dihapus dari antrean dan perangkat pelapor diblokir selama 24 jam.', confirmLabel: 'Ya, tandai palsu', danger: true });"
+                        >
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="aksi" value="palsu">
+                            <button
+                                type="submit"
+                                class="act-pill act-danger"
+                                {% if kunci_laporan_lain %}disabled title="Selesaikan laporan aktif dulu"{% endif %}
+                            >
+                                Palsu
+                            </button>
+                        </form>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-box">Belum ada laporan aktif untuk area {{ pawang.area_tugas|title }}.</div>
+    {% endif %}
+</section>
+
+<hr class="soft-divider">
+
+<!-- Seksi 2: Log Laporan Selesai -->
+<section class="filter-block">
+    <div class="block-head">
+        <h2>Log laporan selesai</h2>
+        <span class="mono-tag">{{ log_selesai|length }} tercatat</span>
+    </div>
+
+    {% if log_selesai %}
+        <div class="log-list">
+            {% for item in log_selesai %}
+                <article class="log-card">
+                    <div class="log-top">
+                        <div>
+                            <span class="mono-tag">#{{ item.laporan_id }}</span>
+                            <h3>{{ item.jenis_barang }}</h3>
+                        </div>
+                        <span class="mini-pill is-status-selesai">Selesai</span>
+                    </div>
+
+                    <div class="log-meta-grid">
+                        <div>
+                            <span>Ditangani</span>
+                            <strong>{{ item.nama_pawang or 'Petugas area' }}</strong>
+                        </div>
+                        <div>
+                            <span>Pakaian</span>
+                            <strong>{{ item.warna_baju }}{% if item.ciri_pakaian %} · {{ item.ciri_pakaian }}{% endif %}</strong>
+                        </div>
+                        <div>
+                            <span>Masuk</span>
+                            <strong class="mono-val">{{ item.created_at.replace('T', ' ') }}</strong>
+                        </div>
+                        <div>
+                            <span>Selesai</span>
+                            <strong class="mono-val">{{ (item.selesai_at or item.created_at).replace('T', ' ') }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="log-foot">
+                        <a
+                            href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="act-pill act-outline"
+                        >
+                            Buka peta
+                        </a>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-box">Belum ada log laporan yang diselesaikan di area {{ pawang.area_tugas|title }}.</div>
+    {% endif %}
+</section>
+
+<hr class="soft-divider">
+
+<!-- Seksi 3: Perangkat Diblokir -->
+<section class="filter-block">
+    <div class="block-head is-tight">
+        <h2>Perangkat diblokir</h2>
+        <span class="mono-tag">{{ daftar_blokir|length }} aktif</span>
+    </div>
+    <p class="section-desc">Daftar IP pengunjung yang diblokir sementara karena laporan palsu (24 jam) atau membatalkan laporan 5x dalam 1 jam (1 jam).</p>
+
+    {% if daftar_blokir %}
+        <div class="call-list">
+            {% for b in daftar_blokir %}
+                <div class="block-card">
+                    <div>
+                        <strong class="mono-tag-dark">{{ b.ip_address }}</strong>
+                        <span class="block-meta">{{ b.alasan }}</span>
+                        <span class="block-meta">Hingga {{ b.blocked_until.replace('T', ' ') }}</span>
+                    </div>
+                    <form action="{{ url_for('hapus_blokir_pawang', blokir_id=b.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit" class="act-pill act-outline">Buka</button>
+                    </form>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-box">Tidak ada perangkat yang diblokir saat ini.</div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const versiAwal = {{ versi|tojson }};
+    const timerDash = setInterval(async () => {
+        try {
+            const resp = await fetch("{{ url_for('api_versi_dashboard') }}", {
+                headers: { Accept: "application/json" }
+            });
+            if (!resp.ok) return;
+            const d = await resp.json();
+            if (d.versi && d.versi !== versiAwal) {
+                clearInterval(timerDash);
+                window.location.reload();
+            }
+        } catch (err) {
+            // Abaikan error sementara saat polling
+        }
+    }, 6000);
+</script>
+{% endblock %}

@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% block title %}Laporan Anda: SiPawang Bali{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+
+{% block topbar %}
+<header class="app-bar">
+    <a href="{{ url_for('halaman_utama') }}" class="bar-icon-btn" aria-label="Kembali">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+    </a>
+    <span class="bar-title">Laporan Anda</span>
+    <span class="bar-pill-mini">{{ laporan.area_wisata|title }}</span>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set label_status = {'menunggu': 'Menunggu', 'diproses': 'Menuju lokasi', 'selesai': 'Selesai'} %}
+
+<div class="segment-bar" aria-label="Progres laporan">
+    <span class="seg-item {% if laporan.status == 'menunggu' %}is-active{% endif %}">1. Dilaporkan</span>
+    <span class="seg-item {% if laporan.status == 'diproses' %}is-active{% endif %}">2. Menuju lokasi</span>
+    <span class="seg-item {% if laporan.status == 'selesai' %}is-active{% endif %}">3. Selesai</span>
+</div>
+
+<section class="map-stage">
+    <div class="map-viewport is-status">
+        <svg class="map-svg-fallback" viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <rect width="400" height="240" fill="#F2F3F6"/>
+            <path d="M-20 55 Q 110 80, 210 40 T 420 75" stroke="#FFFFFF" stroke-width="11" fill="none"/>
+            <path d="M-10 155 Q 130 125, 240 165 T 420 135" stroke="#FFFFFF" stroke-width="12" fill="none"/>
+        </svg>
+        <div id="status-map" class="leaflet-canvas" aria-label="Peta posisi pelapor dan pawang"></div>
+
+        <span class="map-top-tag">{{ label_status.get(laporan.status, laporan.status) }}</span>
+
+        <div class="map-fab-stack">
+            <a
+                href="https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="fab-circle"
+                aria-label="Buka Google Maps"
+                title="Buka Google Maps"
+            >
+                <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                </svg>
+            </a>
+        </div>
+    </div>
+
+    <div class="dispatch-panel">
+        <div class="pawang-row is-picked">
+            <div>
+                <strong>
+                    {% if laporan.nama_pawang %}
+                        {{ laporan.nama_pawang }}
+                    {% else %}
+                        Menunggu pawang kosong
+                    {% endif %}
+                </strong>
+                <span>
+                    {% if laporan.status == 'menunggu' %}
+                        {{ laporan.pos_pawang or 'Laporan sudah masuk ke petugas' }}
+                    {% elif laporan.status == 'diproses' %}
+                        Sedang menuju posisimu sekarang
+                    {% else %}
+                        Penanganan selesai
+                    {% endif %}
+                </span>
+            </div>
+            {% if laporan.jarak_pawang is not none %}
+                <span class="pawang-pill is-picked">{{ laporan.jarak_pawang|round|int }} m</span>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<section class="detail-sheet">
+    <div class="block-head">
+        <h2>Detail laporan</h2>
+        <span class="mono-tag">{{ laporan.created_at.replace('T', ' ') }}</span>
+    </div>
+
+    <dl class="clean-dl">
+        <div class="dl-row">
+            <dt>Barang diambil</dt>
+            <dd>{{ laporan.jenis_barang }}</dd>
+        </div>
+        <div class="dl-row">
+            <dt>Warna pakaian</dt>
+            <dd>{{ laporan.warna_baju }}</dd>
+        </div>
+        {% if laporan.ciri_pakaian %}
+            <div class="dl-row">
+                <dt>Ciri pakaian</dt>
+                <dd>{{ laporan.ciri_pakaian }}</dd>
+            </div>
+        {% endif %}
+        {% if laporan.catatan %}
+            <div class="dl-row">
+                <dt>Patokan</dt>
+                <dd>{{ laporan.catatan }}</dd>
+            </div>
+        {% endif %}
+    </dl>
+
+    {% if laporan.foto_filename %}
+        {% set foto_url = url_for('static', filename='uploads/' ~ laporan.foto_filename) %}
+        <div class="detail-photo">
+            <img
+                src="{{ foto_url }}"
+                alt="Foto situasi laporan"
+                onclick="bukaFotoPenuh('{{ foto_url }}')"
+            >
+            <button
+                type="button"
+                class="btn-photo-full"
+                onclick="bukaFotoPenuh('{{ foto_url }}')"
+            >
+                <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"/>
+                    <polyline points="9 21 3 21 3 15"/>
+                    <line x1="21" y1="3" x2="14" y2="10"/>
+                    <line x1="3" y1="21" x2="10" y2="14"/>
+                </svg>
+                <span>Lihat penuh</span>
+            </button>
+        </div>
+    {% endif %}
+
+    <div class="cta-stack">
+        <a
+            href="https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-black-pill"
+        >
+            Buka titik di Google Maps
+        </a>
+        {% if laporan.status in ('menunggu', 'diproses') %}
+            <form
+                action="{{ url_for('batal_laporan', laporan_id=laporan.id) }}"
+                method="POST"
+                onsubmit="return konfirmasiSubmitForm(this, { title: 'Batalkan laporan?', desc: 'Pastikan barangmu sudah aman. Membatalkan laporan berulang kali dalam 1 jam dapat membatasi perangkatmu sementara.', confirmLabel: 'Ya, batalkan laporan', danger: true });"
+            >
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-danger-pill">Batalkan laporan</button>
+            </form>
+        {% endif %}
+        <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill">Kembali ke beranda</a>
+    </div>
+
+    {% if laporan.status in ('menunggu', 'diproses') %}
+        <p class="auto-caption">Status diperbarui otomatis. Tetap di tempat aman dan jangan kejar monyet sendirian.</p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+    if (typeof L !== "undefined") {
+        const userLat = {{ laporan.lat }};
+        const userLng = {{ laporan.lng }};
+        const pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
+        const pawangLng = {{ laporan.pawang_lng if laporan.pawang_lng is not none else 'null' }};
+        const pawangNama = {{ (laporan.nama_pawang or '')|tojson }};
+
+        const smap = L.map("status-map", {
+            zoomControl: false,
+            attributionControl: true,
+            scrollWheelZoom: false
+        }).setView([userLat, userLng], 17);
+        smap.attributionControl.setPrefix(false);
+
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap"
+        }).addTo(smap);
+
+        function dotIcon(kind) {
+            return L.divIcon({
+                className: "map-dot-wrap",
+                html: `<span class="map-dot ${kind}"></span>`,
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+            });
+        }
+
+        L.marker([userLat, userLng], { icon: dotIcon("is-user"), zIndexOffset: 500 })
+            .bindTooltip("Titikmu", {
+                permanent: true,
+                direction: "bottom",
+                offset: [0, 10],
+                className: "map-label is-user"
+            })
+            .addTo(smap);
+
+        if (pawangLat !== null && pawangLng !== null) {
+            const namaSingkat = pawangNama.split(" ").slice(0, 2).join(" ");
+            L.marker([pawangLat, pawangLng], { icon: dotIcon("is-nearest"), zIndexOffset: 400 })
+                .bindTooltip(namaSingkat, {
+                    permanent: true,
+                    direction: "top",
+                    offset: [0, -10],
+                    className: "map-label is-nearest"
+                })
+                .addTo(smap);
+
+            L.polyline(
+                [[userLat, userLng], [pawangLat, pawangLng]],
+                { color: "#0b0b0d", weight: 2.5, dashArray: "6 6", opacity: 0.85 }
+            ).addTo(smap);
+
+            const bounds = L.latLngBounds([[userLat, userLng], [pawangLat, pawangLng]]);
+            smap.fitBounds(bounds, { padding: [56, 56], maxZoom: 18 });
+        }
+    }
+</script>
+{% if laporan.status in ('menunggu', 'diproses') %}
+<script>
+    const statusAwal = {{ laporan.status|tojson }};
+    const pawangAwal = {{ laporan.id_pawang|tojson }};
+    const timerStatus = setInterval(async () => {
+        try {
+            const resp = await fetch("{{ url_for('api_status_laporan', laporan_id=laporan.id) }}", {
+                headers: { Accept: "application/json" }
+            });
+            if (!resp.ok) return;
+            const d = await resp.json();
+            if (d.status !== statusAwal || d.id_pawang !== pawangAwal) {
+                clearInterval(timerStatus);
+                window.location.reload();
+            }
+        } catch (err) {
+            // Abaikan error sementara saat polling
+        }
+    }, 5000);
+</script>
+{% endif %}
+{% endblock %}

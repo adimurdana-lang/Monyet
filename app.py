@@ -1,0 +1,511 @@
+import os
+from pathlib import Path
+from flask import (
+    Flask,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from models import Laporan, Lokasi, Pelapor, Pawang
+from services import Database, SistemPawang, ValidasiKeamanan
+
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = BASE_DIR / "static" / "uploads"
+DB_PATH = BASE_DIR / "database.db"
+
+app = Flask(__name__)
+app.url_map.strict_slashes = False
+# Gunakan SECRET_KEY dari environment jika ada; fallback aman untuk dijalankan di lokal
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-kunci-rahasia-pawang-monyet-bali")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
+
+if os.environ.get("RENDER"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    app.config["SESSION_COOKIE_SECURE"] = True
+
+
+@app.errorhandler(413)
+def file_terlalu_besar(_err):
+    flash("Ukuran foto terlalu besar (maksimal 10 MB).", "error")
+    return redirect(url_for("halaman_utama"))
+
+# Inisialisasi objek utama (OOP)
+database = Database(DB_PATH)
+keamanan = ValidasiKeamanan(database)
+sistem = SistemPawang(database, keamanan, upload_dir=UPLOAD_DIR)
+
+
+def ambil_csrf_token() -> str:
+    """Membuat atau mengambil token CSRF dari session."""
+    if "csrf_token" not in session:
+        session["csrf_token"] = keamanan.buat_csrf_token()
+    return session["csrf_token"]
+
+
+def ambil_ip_klien() -> str:
+    return request.remote_addr or "127.0.0.1"
+
+
+def csrf_valid() -> bool:
+    return keamanan.cek_csrf(request.form.get("csrf_token"), session.get("csrf_token"))
+
+
+@app.context_processor
+def suntik_global_template():
+    """Menyediakan CSRF token & ID laporan aktif (bersihkan otomatis jika sudah clear)."""
+    last_id = session.get("last_laporan_id")
+    if last_id and not sistem.laporan_masih_aktif(last_id):
+        session.pop("last_laporan_id", None)
+        last_id = None
+    return {
+        "csrf_token": ambil_csrf_token(),
+        "last_laporan_id": last_id,
+    }
+
+
+def ambil_pawang_aktif() -> Pawang | None:
+    """Mengambil objek Pawang dari session aktif, membersihkan session jika tidak valid."""
+    pawang_id = session.get("pawang_id")
+    if not pawang_id:
+        return None
+    pawang = sistem.ambil_pawang_by_id(pawang_id)
+    if not pawang:
+        session.pop("pawang_id", None)
+    return pawang
+
+
+def tandai_laporan_milik(laporan_id: int) -> None:
+    """Menyimpan ID laporan milik perangkat ini di session (maks 10 terakhir)."""
+    daftar = [int(x) for x in session.get("laporan_saya", []) if isinstance(x, int)]
+    if laporan_id in daftar:
+        daftar.remove(laporan_id)
+    daftar.append(laporan_id)
+    session["laporan_saya"] = daftar[-10:]
+    session["last_laporan_id"] = laporan_id
+
+
+def punya_laporan(laporan_id: int) -> bool:
+    """Mengecek apakah laporan_id dimiliki oleh session perangkat ini."""
+    daftar = session.get("laporan_saya", [])
+    return laporan_id in daftar or session.get("last_laporan_id") == laporan_id
+
+
+# ==========================================
+# HALAMAN PENGUNJUNG (PELAPOR)
+# ==========================================
+
+
+@app.route("/")
+def halaman_utama():
+    return render_template(
+        "index.html",
+        barang_list=Laporan.BARANG_VALID,
+        warna_list=Laporan.WARNA_BAJU_VALID,
+        ciri_pakaian_opsi=Laporan.CIRI_PAKAIAN_OPSI,
+        preset_simulasi=keamanan.PRESET_SIMULASI,
+    )
+
+
+@app.route("/api/cek-lokasi")
+def api_cek_lokasi():
+    """API ringan untuk verifikasi lokasi & info pawang terdekat sebelum submit."""
+    try:
+        lat = float(request.args.get("lat", ""))
+        lng = float(request.args.get("lng", ""))
+        lokasi = Lokasi(lat, lng)
+    except ValueError:
+        return jsonify({"valid": False, "pesan": "Koordinat GPS tidak valid."}), 400
+
+    area = keamanan.deteksi_area(lokasi)
+    if not area:
+        return jsonify(
+            {
+                "valid": False,
+                "pesan": "Lokasi Anda berada di luar area Pura Uluwatu & Sangeh Monkey Forest.",
+            }
+        )
+
+    pawang_terdekat, jarak = sistem.cari_pawang_terdekat(lokasi, area["kode"])
+    semua_pawang = sistem.ambil_semua_pawang(area["kode"])
+    jumlah_tersedia = sum(1 for p in semua_pawang if p.is_tersedia())
+    info_area = keamanan.AREA_WISATA[area["kode"]]
+
+    daftar_pawang = []
+    for p in semua_pawang:
+        jarak_p = p.posisi.hitung_jarak_ke(lokasi)
+        daftar_pawang.append(
+            {
+                "id": p.id,
+                "nama": p.nama,
+                "pos_jaga": p.pos_jaga,
+                "lat": p.posisi.lat,
+                "lng": p.posisi.lng,
+                "status": p.status,
+                "jarak_meter": jarak_p,
+                "is_terdekat": bool(pawang_terdekat and p.id == pawang_terdekat.id),
+            }
+        )
+    daftar_pawang.sort(key=lambda item: item["jarak_meter"])
+
+    return jsonify(
+        {
+            "valid": True,
+            "area_kode": area["kode"],
+            "area_nama": area["nama"],
+            "area_pusat": {
+                "lat": info_area["pusat"].lat,
+                "lng": info_area["pusat"].lng,
+                "radius_meter": info_area["radius_meter"],
+            },
+            "jumlah_tersedia": jumlah_tersedia,
+            "daftar_pawang": daftar_pawang,
+            "pawang_terdekat": {
+                "id": pawang_terdekat.id,
+                "nama": pawang_terdekat.nama,
+                "pos_jaga": pawang_terdekat.pos_jaga,
+                "lat": pawang_terdekat.posisi.lat,
+                "lng": pawang_terdekat.posisi.lng,
+                "jarak_meter": jarak,
+            }
+            if pawang_terdekat
+            else None,
+        }
+    )
+
+
+@app.route("/lapor", methods=["POST"])
+def kirim_laporan():
+    # 1. Validasi CSRF Token
+    if not csrf_valid():
+        flash("Sesi form sudah habis. Muat ulang halaman lalu coba lagi.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    # 2. Validasi Honeypot (Anti-Bot)
+    if not keamanan.cek_honeypot(request.form.get("website")):
+        flash("Laporan tidak bisa diproses.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    ip_pelapor = ambil_ip_klien()
+
+    # 3. Cek apakah IP diblokir karena laporan palsu sebelumnya
+    aman_blokir, pesan_blokir = keamanan.cek_blokir_ip(ip_pelapor)
+    if not aman_blokir:
+        flash(pesan_blokir, "error")
+        return redirect(url_for("halaman_utama"))
+
+    # 4. Cek batas laporan aktif & cooldown anti-spam
+    aman_batas, pesan_batas, id_aktif = keamanan.cek_batas_laporan(ip_pelapor)
+    if not aman_batas:
+        flash(pesan_batas, "error")
+        if id_aktif:
+            tandai_laporan_milik(id_aktif)
+            return redirect(url_for("status_laporan", laporan_id=id_aktif))
+        return redirect(url_for("halaman_utama"))
+
+    # 5. Validasi lokasi (Geofencing Server-Side)
+    try:
+        lokasi = Lokasi(
+            float(request.form.get("lat", "")),
+            float(request.form.get("lng", "")),
+        )
+    except ValueError:
+        flash("Lokasi belum terdeteksi. Aktifkan GPS atau pilih lokasi simulasi.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    area = keamanan.deteksi_area(lokasi)
+    if not area:
+        flash(
+            "Laporan ditolak: Anda berada di luar area wisata Uluwatu dan Sangeh.",
+            "error",
+        )
+        return redirect(url_for("halaman_utama"))
+
+    # 6. Validasi pilihan barang (multi-pilih + input custom jika memilih Lainnya)
+    barang_mentah = request.form.getlist("jenis_barang")
+    barang_terpilih: list[str] = []
+    for item in barang_mentah:
+        nama = item.strip()
+        if nama in Laporan.BARANG_VALID and nama not in barang_terpilih:
+            barang_terpilih.append(nama)
+
+    if not barang_terpilih:
+        flash("Pilih minimal satu barang yang diambil monyet.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    if "Lainnya" in barang_terpilih:
+        barang_lainnya = request.form.get("barang_lainnya", "").strip()[:45]
+        if len(barang_lainnya) < 2:
+            flash("Silakan tuliskan nama barang yang diambil pada kolom 'Lainnya'.", "error")
+            return redirect(url_for("halaman_utama"))
+        idx_lainnya = barang_terpilih.index("Lainnya")
+        barang_terpilih[idx_lainnya] = f"Lainnya ({barang_lainnya})"
+
+    jenis_barang = ", ".join(barang_terpilih)
+
+    # 7. Validasi warna pakaian (+ input custom jika memilih Lainnya)
+    warna_baju = request.form.get("warna_baju", "").strip()
+    warna_lainnya = request.form.get("warna_lainnya", "").strip()[:40]
+    if warna_baju not in Laporan.WARNA_BAJU_VALID:
+        flash("Silakan pilih warna pakaian Anda agar mudah dikenali pawang.", "error")
+        return redirect(url_for("halaman_utama"))
+    if warna_baju == "Lainnya":
+        if len(warna_lainnya) < 2:
+            flash("Silakan tuliskan warna pakaian Anda pada kolom 'Lainnya'.", "error")
+            return redirect(url_for("halaman_utama"))
+        warna_baju = f"Lainnya ({warna_lainnya})"
+
+    # 8. Gabungkan ciri khas pakaian saat ini (chips + teks opsional)
+    ciri_chips = [
+        c for c in request.form.getlist("ciri_pakaian") if c in Laporan.CIRI_PAKAIAN_OPSI
+    ]
+    ciri_detail = request.form.get("ciri_pakaian_detail", "").strip()[:80]
+    bagian_ciri = list(ciri_chips)
+    if ciri_detail:
+        bagian_ciri.append(ciri_detail)
+    ciri_pakaian = ", ".join(bagian_ciri)
+
+    catatan = request.form.get("catatan", "").strip()
+
+    # 9. Validasi upload foto opsional
+    foto_file = request.files.get("foto")
+    foto_filename, error_foto = keamanan.validasi_dan_simpan_foto(foto_file, UPLOAD_DIR)
+    if error_foto:
+        flash(error_foto, "error")
+        return redirect(url_for("halaman_utama"))
+
+    # 10. Buat objek Pelapor (OOP) & simpan laporan + dispatch pawang terdekat
+    pelapor = Pelapor(
+        ip_address=ip_pelapor,
+        warna_baju=warna_baju,
+        ciri_pakaian=ciri_pakaian,
+    )
+    laporan = sistem.buat_laporan(
+        pelapor=pelapor,
+        area_wisata=area["kode"],
+        jenis_barang=jenis_barang,
+        catatan=catatan,
+        lokasi=lokasi,
+        foto_filename=foto_filename,
+    )
+
+    tandai_laporan_milik(laporan.id)
+    flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
+    return redirect(url_for("status_laporan", laporan_id=laporan.id))
+
+
+@app.route("/status/<int:laporan_id>")
+def status_laporan(laporan_id: int):
+    if not punya_laporan(laporan_id):
+        flash("Laporan tidak ditemukan.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    detail = sistem.ambil_detail_laporan(laporan_id)
+    if detail:
+        tandai_laporan_milik(laporan_id)
+        return render_template("status.html", laporan=detail)
+
+    selesai = sistem.ambil_log_selesai_by_laporan_id(laporan_id)
+    if session.get("last_laporan_id") == laporan_id:
+        session.pop("last_laporan_id", None)
+    if selesai:
+        return render_template("status.html", laporan=selesai)
+
+    flash("Laporan sudah ditutup dan dibersihkan.", "sukses")
+    return redirect(url_for("halaman_utama"))
+
+
+@app.route("/api/status/<int:laporan_id>")
+def api_status_laporan(laporan_id: int):
+    if not punya_laporan(laporan_id):
+        return jsonify({"error": "not_found"}), 404
+    detail = sistem.ambil_detail_laporan(laporan_id)
+    if detail:
+        return jsonify(
+            {
+                "status": detail["status"],
+                "id_pawang": detail["id_pawang"],
+                "nama_pawang": detail["nama_pawang"],
+                "jarak_pawang": detail["jarak_pawang"],
+            }
+        )
+    selesai = sistem.ambil_log_selesai_by_laporan_id(laporan_id)
+    if selesai:
+        return jsonify(
+            {
+                "status": "selesai",
+                "id_pawang": None,
+                "nama_pawang": selesai["nama_pawang"],
+                "jarak_pawang": None,
+            }
+        )
+    return jsonify({"status": "cleared", "id_pawang": None}), 200
+
+
+@app.route("/status/<int:laporan_id>/batal", methods=["POST"])
+def batal_laporan(laporan_id: int):
+    if not csrf_valid():
+        flash("Sesi form sudah habis. Muat ulang halaman lalu coba lagi.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    if not punya_laporan(laporan_id):
+        flash("Laporan tidak ditemukan.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    ok, kategori, pesan = sistem.batalkan_laporan_pelapor(laporan_id)
+    if ok and session.get("last_laporan_id") == laporan_id:
+        session.pop("last_laporan_id", None)
+    flash(pesan, kategori)
+    return redirect(url_for("halaman_utama"))
+
+
+# ==========================================
+# HALAMAN PETUGAS / PAWANG (URL TERPISAH)
+# ==========================================
+
+
+@app.route("/petugas")
+def alias_portal_petugas():
+    """Rute singkat petugas ke login atau dashboard."""
+    if ambil_pawang_aktif():
+        return redirect(url_for("dashboard_pawang"))
+    return redirect(url_for("login_pawang"))
+
+
+@app.route("/petugas/login", methods=["GET", "POST"])
+def login_pawang():
+    if ambil_pawang_aktif():
+        return redirect(url_for("dashboard_pawang"))
+
+    if request.method == "POST":
+        if not csrf_valid():
+            flash("Sesi login habis. Coba masuk lagi.", "error")
+            return redirect(url_for("login_pawang"))
+
+        ip_klien = ambil_ip_klien()
+        boleh_login, pesan_kunci = keamanan.cek_kunci_login(ip_klien)
+        if not boleh_login:
+            flash(pesan_kunci, "error")
+            return redirect(url_for("login_pawang"))
+
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        pawang = sistem.login_pawang(username, password)
+        if not pawang:
+            keamanan.catat_gagal_login(ip_klien)
+            flash("Username atau password tidak cocok.", "error")
+            return redirect(url_for("login_pawang"))
+
+        keamanan.reset_gagal_login(ip_klien)
+        session["pawang_id"] = pawang.id
+        flash(f"Masuk sebagai {pawang.nama}", "sukses")
+        return redirect(url_for("dashboard_pawang"))
+
+    return render_template("login_pawang.html")
+
+
+@app.route("/petugas/logout", methods=["POST"])
+def logout_pawang():
+    if csrf_valid():
+        session.pop("pawang_id", None)
+    return redirect(url_for("login_pawang"))
+
+
+@app.route("/petugas/dashboard")
+def dashboard_pawang():
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return redirect(url_for("login_pawang"))
+
+    daftar_laporan = sistem.ambil_laporan_untuk_pawang(pawang)
+    daftar_blokir = sistem.ambil_daftar_blokir()
+    log_selesai = sistem.ambil_log_selesai(pawang.area_tugas)
+    ringkasan = sistem.ringkasan_area(pawang.area_tugas)
+    sedang_bertugas = sistem.sedang_menangani_laporan(pawang.id)
+    versi = sistem.versi_dashboard(pawang)
+    return render_template(
+        "dashboard_pawang.html",
+        pawang=pawang,
+        daftar_laporan=daftar_laporan,
+        daftar_blokir=daftar_blokir,
+        log_selesai=log_selesai,
+        ringkasan=ringkasan,
+        sedang_bertugas=sedang_bertugas,
+        versi=versi,
+    )
+
+
+@app.route("/petugas/api/versi")
+def api_versi_dashboard():
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return jsonify({"error": "unauthorized"}), 401
+    return jsonify({"versi": sistem.versi_dashboard(pawang)})
+
+
+@app.route("/petugas/status-diri", methods=["POST"])
+def ubah_status_diri_pawang():
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return redirect(url_for("login_pawang"))
+    if not csrf_valid():
+        flash("Sesi tidak valid. Coba ulangi.", "error")
+        return redirect(url_for("dashboard_pawang"))
+
+    status_baru = request.form.get("status", "")
+    if sistem.sedang_menangani_laporan(pawang.id):
+        flash(
+            "Tidak bisa ubah ke Tersedia saat masih menangani laporan. Selesaikan tugas dulu.",
+            "error",
+        )
+        return redirect(url_for("dashboard_pawang"))
+
+    if status_baru in (Pawang.STATUS_TERSEDIA, Pawang.STATUS_SIBUK):
+        if pawang.status != status_baru:
+            sistem.ubah_status_pawang(pawang, status_baru)
+            flash(f"Status diubah ke {status_baru}", "sukses")
+    return redirect(url_for("dashboard_pawang"))
+
+
+@app.route("/petugas/aksi/<int:laporan_id>", methods=["POST"])
+def aksi_laporan_pawang(laporan_id: int):
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return redirect(url_for("login_pawang"))
+    if not csrf_valid():
+        flash("Sesi tidak valid. Coba ulangi.", "error")
+        return redirect(url_for("dashboard_pawang"))
+
+    aksi = request.form.get("aksi", "")
+    berhasil, pesan = sistem.proses_aksi_laporan(pawang, laporan_id, aksi)
+    flash(pesan, "sukses" if berhasil else "error")
+    return redirect(url_for("dashboard_pawang"))
+
+
+@app.route("/petugas/hapus-blokir/<int:blokir_id>", methods=["POST"])
+def hapus_blokir_pawang(blokir_id: int):
+    if not ambil_pawang_aktif():
+        return redirect(url_for("login_pawang"))
+    if not csrf_valid():
+        flash("Sesi tidak valid. Coba ulangi.", "error")
+        return redirect(url_for("dashboard_pawang"))
+
+    sistem.hapus_blokir_ip(blokir_id)
+    flash("Blokir perangkat sudah dibuka.", "sukses")
+    return redirect(url_for("dashboard_pawang"))
+
+
+if __name__ == "__main__":
+    print("====================================================")
+    print("SiPawang Bali aktif!")
+    print("URL Pengunjung (User) : http://127.0.0.1:5000/")
+    print("URL Petugas (Pawang)  : http://127.0.0.1:5000/petugas/login")
+    print("====================================================")
+    app.run(debug=True, host="0.0.0.0", port=5000)

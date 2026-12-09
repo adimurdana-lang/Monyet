@@ -1,0 +1,35 @@
+# Python cache & build
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+venv/
+.venv/
+env/
+ENV/
+
+# Database lokal & file jurnal SQLite (otomatis dibuat ulang saat app berjalan)
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Environment & rahasia
+.env
+.env.*
+
+# Foto upload lokal (folder tetap ada lewat .gitkeep)
+static/uploads/*
+!static/uploads/.gitkeep
+
+# Log, editor, & OS
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

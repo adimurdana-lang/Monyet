@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{% block title %}SiPawang Bali{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+    {% block head_extra %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    {% set is_halaman_petugas = request.endpoint in ('login_pawang', 'dashboard_pawang') %}
+    {% set is_login_page = request.endpoint == 'login_pawang' %}
+    <div class="phone-stage">
+        <div class="phone-frame">
+            {% block topbar %}{% endblock %}
+            <main class="phone-content {% if is_halaman_petugas %}no-dock{% endif %} {% if is_login_page %}is-login-page{% endif %}">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="toast-stack">
+                            {% for category, message in messages %}
+                                <div class="toast-pill toast-{{ category }}" role="alert">
+                                    <i class="toast-dot" aria-hidden="true"></i>
+                                    <span>{{ message }}</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                {% block content %}{% endblock %}
+            </main>
+
+            {% if not is_halaman_petugas %}
+                <nav class="float-dock" aria-label="Navigasi pengunjung">
+                    <a
+                        href="{{ url_for('halaman_utama') }}"
+                        class="dock-btn {% if request.endpoint == 'halaman_utama' %}is-active{% endif %}"
+                        aria-label="Lapor"
+                    >
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 10.5L12 3l9 7.5"/>
+                            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+                        </svg>
+                        <span>Lapor</span>
+                    </a>
+
+                    {% if last_laporan_id %}
+                        <a
+                            href="{{ url_for('status_laporan', laporan_id=last_laporan_id) }}"
+                            class="dock-btn {% if request.endpoint == 'status_laporan' %}is-active{% endif %}"
+                            aria-label="Status"
+                        >
+                            <span class="dock-badge-wrap">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
+                                    <circle cx="12" cy="11" r="2.5"/>
+                                </svg>
+                                <i class="dock-live-dot" aria-hidden="true"></i>
+                            </span>
+                            <span>Status</span>
+                        </a>
+                    {% else %}
+                        <span class="dock-btn is-disabled" aria-disabled="true" title="Belum ada laporan aktif">
+                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
+                                <circle cx="12" cy="11" r="2.5"/>
+                            </svg>
+                            <span>Status</span>
+                        </span>
+                    {% endif %}
+                </nav>
+            {% endif %}
+        </div>
+    </div>
+
+    <dialog id="photo-lightbox" class="photo-lightbox" aria-label="Pratinjau foto penuh">
+        <div class="lightbox-body">
+            <button type="button" id="btn-close-lightbox" class="lightbox-close" aria-label="Tutup">
+                <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+            <img id="lightbox-img" alt="Foto situasi penuh">
+        </div>
+    </dialog>
+
+    <dialog id="confirm-action-dialog" class="app-modal" aria-labelledby="confirm-action-title">
+        <div class="modal-card">
+            <h2 id="confirm-action-title" class="modal-title">Konfirmasi</h2>
+            <p id="confirm-action-desc" class="modal-desc"></p>
+            <div class="modal-actions">
+                <button type="button" id="confirm-action-yes" class="btn-black-pill">Ya, lanjutkan</button>
+                <button type="button" id="confirm-action-no" class="btn-outline-pill">Kembali</button>
+            </div>
+        </div>
+    </dialog>
+
+    <script>
+        (function () {
+            const lightbox = document.getElementById("photo-lightbox");
+            const lightboxImg = document.getElementById("lightbox-img");
+            const btnClose = document.getElementById("btn-close-lightbox");
+
+            window.bukaFotoPenuh = function (src) {
+                if (!lightbox || !lightboxImg || !src) return;
+                lightboxImg.src = src;
+                if (typeof lightbox.showModal === "function") {
+                    lightbox.showModal();
+                } else {
+                    window.open(src, "_blank", "noopener");
+                }
+            };
+
+            if (btnClose && lightbox) {
+                btnClose.addEventListener("click", () => lightbox.close());
+                lightbox.addEventListener("click", (e) => {
+                    if (e.target === lightbox) lightbox.close();
+                });
+                lightbox.addEventListener("close", () => {
+                    lightboxImg.removeAttribute("src");
+                });
+            }
+
+            const confirmDlg = document.getElementById("confirm-action-dialog");
+            const confirmTitle = document.getElementById("confirm-action-title");
+            const confirmDesc = document.getElementById("confirm-action-desc");
+            const confirmYes = document.getElementById("confirm-action-yes");
+            const confirmNo = document.getElementById("confirm-action-no");
+            let pendingConfirmFn = null;
+
+            window.mintaKonfirmasi = function (opts) {
+                if (!confirmDlg || typeof confirmDlg.showModal !== "function") {
+                    if (window.confirm(opts.desc || opts.title || "Lanjutkan?")) {
+                        opts.onConfirm && opts.onConfirm();
+                    }
+                    return;
+                }
+                confirmTitle.textContent = opts.title || "Konfirmasi";
+                confirmDesc.textContent = opts.desc || "";
+                confirmYes.textContent = opts.confirmLabel || "Ya, lanjutkan";
+                confirmYes.className = opts.danger ? "btn-danger-pill is-tall" : "btn-black-pill";
+                pendingConfirmFn = opts.onConfirm || null;
+                confirmDlg.showModal();
+            };
+
+            window.konfirmasiSubmitForm = function (form, opts) {
+                if (form.dataset.confirmed === "1") {
+                    return true;
+                }
+                window.mintaKonfirmasi({
+                    title: opts.title,
+                    desc: opts.desc,
+                    confirmLabel: opts.confirmLabel,
+                    danger: Boolean(opts.danger),
+                    onConfirm: () => {
+                        form.dataset.confirmed = "1";
+                        form.submit();
+                    },
+                });
+                return false;
+            };
+
+            if (confirmDlg && confirmYes && confirmNo) {
+                confirmYes.addEventListener("click", () => {
+                    const fn = pendingConfirmFn;
+                    pendingConfirmFn = null;
+                    confirmDlg.close();
+                    if (fn) fn();
+                });
+                confirmNo.addEventListener("click", () => {
+                    pendingConfirmFn = null;
+                    confirmDlg.close();
+                });
+                confirmDlg.addEventListener("click", (e) => {
+                    if (e.target === confirmDlg) {
+                        pendingConfirmFn = null;
+                        confirmDlg.close();
+                    }
+                });
+            }
+        })();
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>
