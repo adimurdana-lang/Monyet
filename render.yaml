@@ -10,3 +10,14 @@ services:
         generateValue: true
       - key: PYTHON_VERSION
         value: 3.12.7
+      # Password 4 akun pawang awal (min. 10 karakter). Isi sendiri di dashboard Render;
+      # tanpa ini tidak ada akun petugas yang dibuat di server.
+      - key: PAWANG_PASSWORD_AWAL
+        sync: false
+    # Paket free tidak punya disk permanen: database & foto hilang setiap redeploy/restart.
+    # Untuk data permanen, pakai paket berbayar lalu aktifkan disk berikut:
+    # disk:
+    #   name: sipawang-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # dan tambahkan env var DATA_DIR=/var/data

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from models.lokasi import Lokasi
 from services.database import Database
+from services.waktu import sekarang, sekarang_iso
 
 
 class ValidasiKeamanan:
@@ -13,8 +14,13 @@ class ValidasiKeamanan:
     1. Geofencing radius area Uluwatu & Sangeh (server-side)
     2. CSRF Token
     3. Honeypot anti-bot
-    4. Rate limiting (1 laporan aktif + cooldown) & blokir IP prank
+    4. Rate limiting per perangkat (1 laporan aktif + cooldown) & blokir perangkat prank
     5. Validasi upload foto aman (ekstensi, ukuran, dan magic bytes)
+
+    Batas dan blokir diikat ke ID perangkat (cookie session), bukan alamat IP,
+    karena wifi publik dan operator seluler (CGNAT) membuat banyak pengunjung
+    berbagi satu IP. Blokir tingkat IP hanya dipakai sebagai eskalasi jika
+    banyak perangkat dari IP yang sama berulah (misalnya menghapus cookie).
     """
 
     AREA_WISATA = {
@@ -67,38 +73,51 @@ class ValidasiKeamanan:
     BATAS_BAN_BATAL = 5
     WINDOW_BATAL_MENIT = 60
     DURASI_BLOKIR_BATAL_JAM = 1
+    BATAS_AKTIF_PER_IP = 5  # Longgar: satu IP bisa dipakai banyak pengunjung sekaligus
+    BATAS_PERANGKAT_NAKAL_PER_IP = 3  # Perangkat diblokir dalam 24 jam sebelum IP ikut diblokir
+    BATAS_GAGAL_LOGIN = 5
+    DURASI_KUNCI_LOGIN_MENIT = 10
+    SIMPAN_JEJAK_JAM = 24  # Lama ID perangkat/riwayat disimpan sebelum dibersihkan
     MAKS_UKURAN_FOTO = 10 * 1024 * 1024  # 10 MB
     EKSTENSI_FOTO = {".jpg", ".jpeg", ".png", ".webp"}
 
     def __init__(self, db: Database):
         self._db = db
-        self._gagal_login: dict[str, list[datetime]] = {}
 
-    def _riwayat_gagal_login(self, ip_address: str) -> list[datetime]:
-        batas_waktu = datetime.now() - timedelta(minutes=10)
-        return [
-            t for t in self._gagal_login.get(ip_address, []) if t > batas_waktu
-        ]
+    # ------------------------------------------
+    # Login petugas (disimpan di database agar tahan restart & multi-worker)
+    # ------------------------------------------
+
+    def _batas_kunci_login(self) -> str:
+        return (sekarang() - timedelta(minutes=self.DURASI_KUNCI_LOGIN_MENIT)).isoformat(
+            timespec="seconds"
+        )
 
     def cek_kunci_login(self, ip_address: str) -> tuple[bool, str | None]:
         """Mengunci login sementara selama 10 menit jika gagal >= 5 kali."""
-        riwayat = self._riwayat_gagal_login(ip_address)
-        if riwayat:
-            self._gagal_login[ip_address] = riwayat
-        else:
-            self._gagal_login.pop(ip_address, None)
-
-        if len(riwayat) >= 5:
+        with self._db.get_koneksi() as conn:
+            jumlah = conn.execute(
+                "SELECT COUNT(*) FROM gagal_login WHERE ip_address = ? AND created_at > ?;",
+                (ip_address, self._batas_kunci_login()),
+            ).fetchone()[0]
+        if jumlah >= self.BATAS_GAGAL_LOGIN:
             return False, "Terlalu banyak percobaan. Coba lagi dalam beberapa menit."
         return True, None
 
     def catat_gagal_login(self, ip_address: str) -> None:
-        riwayat = self._riwayat_gagal_login(ip_address)
-        riwayat.append(datetime.now())
-        self._gagal_login[ip_address] = riwayat
+        with self._db.get_koneksi() as conn:
+            conn.execute(
+                "INSERT INTO gagal_login (ip_address, created_at) VALUES (?, ?);",
+                (ip_address, sekarang_iso()),
+            )
 
     def reset_gagal_login(self, ip_address: str) -> None:
-        self._gagal_login.pop(ip_address, None)
+        with self._db.get_koneksi() as conn:
+            conn.execute("DELETE FROM gagal_login WHERE ip_address = ?;", (ip_address,))
+
+    # ------------------------------------------
+    # Geofencing, CSRF, honeypot
+    # ------------------------------------------
 
     def deteksi_area(self, lokasi: Lokasi) -> dict | None:
         """Mengecek apakah koordinat masuk dalam radius Uluwatu atau Sangeh."""
@@ -117,6 +136,10 @@ class ValidasiKeamanan:
         return secrets.token_hex(24)
 
     @staticmethod
+    def buat_perangkat_id() -> str:
+        return secrets.token_hex(16)
+
+    @staticmethod
     def cek_csrf(token_form: str | None, token_session: str | None) -> bool:
         if not token_form or not token_session:
             return False
@@ -127,19 +150,30 @@ class ValidasiKeamanan:
         """Jika field tersembunyi terisi, kemungkinan besar adalah bot."""
         return not (nilai_field and nilai_field.strip())
 
-    def cek_blokir_ip(self, ip_address: str) -> tuple[bool, str | None]:
-        """Mengembalikan (aman: bool, pesan_error: str | None)."""
-        sekarang = datetime.now().isoformat(timespec="seconds")
+    # ------------------------------------------
+    # Blokir & batas laporan
+    # ------------------------------------------
+
+    def cek_blokir(self, perangkat_id: str, ip_address: str) -> tuple[bool, str | None]:
+        """
+        Mengembalikan (aman, pesan_error).
+        Baris dengan perangkat_id hanya memblokir perangkat itu; baris tanpa
+        perangkat_id adalah blokir tingkat IP (eskalasi atau data lama).
+        """
         with self._db.get_koneksi() as conn:
             row = conn.execute(
                 """
                 SELECT alasan, blocked_until
                 FROM blokir_ip
-                WHERE ip_address = ? AND blocked_until > ?
+                WHERE blocked_until > ?
+                  AND (
+                        (perangkat_id IS NOT NULL AND perangkat_id = ?)
+                     OR (perangkat_id IS NULL AND ip_address = ?)
+                  )
                 ORDER BY id DESC
                 LIMIT 1;
                 """,
-                (ip_address, sekarang),
+                (sekarang_iso(), perangkat_id, ip_address),
             ).fetchone()
 
         if row:
@@ -150,22 +184,26 @@ class ValidasiKeamanan:
             )
         return True, None
 
-    def cek_batas_laporan(self, ip_address: str) -> tuple[bool, str | None, int | None]:
+    def cek_batas_laporan(
+        self, perangkat_id: str, ip_address: str
+    ) -> tuple[bool, str | None, int | None]:
         """
         Mencegah spam:
-        - Maksimal 1 laporan aktif (menunggu / diproses) per IP.
-        - Cooldown singkat setelah laporan selesai.
-        Mengembalikan (aman, pesan_error, id_laporan_aktif).
+        - Maksimal 1 laporan aktif (menunggu / diproses) per perangkat.
+        - Maksimal BATAS_AKTIF_PER_IP laporan aktif per IP (rem kasar untuk bot).
+        - Cooldown singkat setelah laporan perangkat ini selesai.
+        Mengembalikan (aman, pesan_error, id_laporan_aktif_milik_perangkat_ini).
+        id hanya diisi jika laporan itu memang dibuat oleh perangkat yang sama.
         """
         with self._db.get_koneksi() as conn:
             aktif = conn.execute(
                 """
                 SELECT id FROM laporan
-                WHERE ip_pelapor = ? AND status IN ('menunggu', 'diproses')
+                WHERE perangkat_id = ? AND status IN ('menunggu', 'diproses')
                 ORDER BY id DESC
                 LIMIT 1;
                 """,
-                (ip_address,),
+                (perangkat_id,),
             ).fetchone()
 
             if aktif:
@@ -175,19 +213,34 @@ class ValidasiKeamanan:
                     aktif["id"],
                 )
 
+            aktif_ip = conn.execute(
+                """
+                SELECT COUNT(*) FROM laporan
+                WHERE ip_pelapor = ? AND status IN ('menunggu', 'diproses');
+                """,
+                (ip_address,),
+            ).fetchone()[0]
+
+            if aktif_ip >= self.BATAS_AKTIF_PER_IP:
+                return (
+                    False,
+                    "Terlalu banyak laporan aktif dari jaringan ini. Coba lagi sebentar lagi.",
+                    None,
+                )
+
             terakhir = conn.execute(
                 """
                 SELECT selesai_at FROM log_selesai
-                WHERE ip_pelapor = ?
+                WHERE perangkat_id = ?
                 ORDER BY id DESC
                 LIMIT 1;
                 """,
-                (ip_address,),
+                (perangkat_id,),
             ).fetchone()
 
         if terakhir:
             waktu_terakhir = datetime.fromisoformat(terakhir["selesai_at"])
-            selisih = (datetime.now() - waktu_terakhir).total_seconds()
+            selisih = (sekarang() - waktu_terakhir).total_seconds()
             if selisih < self.COOLDOWN_DETIK:
                 sisa = int(self.COOLDOWN_DETIK - selisih)
                 return (
@@ -198,53 +251,110 @@ class ValidasiKeamanan:
 
         return True, None, None
 
-    def blokir_ip_sementara(
-        self, ip_address: str, alasan: str, durasi_jam: int | None = None
+    def _simpan_blokir(
+        self,
+        ip_address: str,
+        perangkat_id: str | None,
+        area_wisata: str | None,
+        alasan: str,
+        durasi_jam: int,
     ) -> None:
-        sekarang = datetime.now()
-        jam = durasi_jam if durasi_jam is not None else self.DURASI_BLOKIR_JAM
-        sampai = sekarang + timedelta(hours=jam)
+        mulai = sekarang()
+        sampai = mulai + timedelta(hours=durasi_jam)
         with self._db.get_koneksi() as conn:
             conn.execute(
                 """
-                INSERT INTO blokir_ip (ip_address, alasan, blocked_until, created_at)
-                VALUES (?, ?, ?, ?);
+                INSERT INTO blokir_ip (ip_address, perangkat_id, area_wisata, alasan, blocked_until, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
                 """,
                 (
                     ip_address,
+                    perangkat_id,
+                    area_wisata,
                     alasan,
                     sampai.isoformat(timespec="seconds"),
-                    sekarang.isoformat(timespec="seconds"),
+                    mulai.isoformat(timespec="seconds"),
                 ),
             )
 
-    def catat_pembatalan(self, ip_address: str) -> None:
-        sekarang = datetime.now().isoformat(timespec="seconds")
-        with self._db.get_koneksi() as conn:
-            conn.execute(
-                "INSERT INTO riwayat_batal (ip_address, created_at) VALUES (?, ?);",
-                (ip_address, sekarang),
-            )
+    def blokir_perangkat(
+        self,
+        perangkat_id: str | None,
+        ip_address: str,
+        area_wisata: str | None,
+        alasan: str,
+        durasi_jam: int | None = None,
+    ) -> None:
+        """
+        Memblokir satu perangkat. Jika laporan lama tidak punya ID perangkat,
+        jatuh ke blokir IP seperti perilaku sebelumnya.
+        Jika sudah banyak perangkat dari IP yang sama diblokir, IP ikut diblokir.
+        """
+        jam = durasi_jam if durasi_jam is not None else self.DURASI_BLOKIR_JAM
+        self._simpan_blokir(ip_address, perangkat_id, area_wisata, alasan, jam)
+        if not perangkat_id:
+            return
 
-    def hitung_pembatalan_terakhir(self, ip_address: str) -> int:
-        batas_waktu = (
-            datetime.now() - timedelta(minutes=self.WINDOW_BATAL_MENIT)
-        ).isoformat(timespec="seconds")
+        batas_waktu = (sekarang() - timedelta(hours=24)).isoformat(timespec="seconds")
         with self._db.get_koneksi() as conn:
-            jumlah = conn.execute(
+            jumlah_perangkat = conn.execute(
                 """
-                SELECT COUNT(*) FROM riwayat_batal
-                WHERE ip_address = ? AND created_at > ?;
+                SELECT COUNT(DISTINCT perangkat_id) FROM blokir_ip
+                WHERE ip_address = ? AND perangkat_id IS NOT NULL AND created_at > ?;
                 """,
                 (ip_address, batas_waktu),
             ).fetchone()[0]
+            sudah_blokir_ip = conn.execute(
+                """
+                SELECT 1 FROM blokir_ip
+                WHERE ip_address = ? AND perangkat_id IS NULL AND blocked_until > ?
+                LIMIT 1;
+                """,
+                (ip_address, sekarang_iso()),
+            ).fetchone()
+
+        if jumlah_perangkat >= self.BATAS_PERANGKAT_NAKAL_PER_IP and not sudah_blokir_ip:
+            self._simpan_blokir(
+                ip_address,
+                None,
+                area_wisata,
+                f"{jumlah_perangkat} perangkat dari jaringan ini diblokir dalam 24 jam",
+                self.DURASI_BLOKIR_JAM,
+            )
+
+    def catat_pembatalan(self, perangkat_id: str | None, ip_address: str) -> None:
+        with self._db.get_koneksi() as conn:
+            conn.execute(
+                "INSERT INTO riwayat_batal (ip_address, perangkat_id, created_at) VALUES (?, ?, ?);",
+                (ip_address, perangkat_id, sekarang_iso()),
+            )
+
+    def hitung_pembatalan_terakhir(self, perangkat_id: str | None, ip_address: str) -> int:
+        batas_waktu = (
+            sekarang() - timedelta(minutes=self.WINDOW_BATAL_MENIT)
+        ).isoformat(timespec="seconds")
+        with self._db.get_koneksi() as conn:
+            if perangkat_id:
+                jumlah = conn.execute(
+                    "SELECT COUNT(*) FROM riwayat_batal WHERE perangkat_id = ? AND created_at > ?;",
+                    (perangkat_id, batas_waktu),
+                ).fetchone()[0]
+            else:
+                jumlah = conn.execute(
+                    "SELECT COUNT(*) FROM riwayat_batal WHERE ip_address = ? AND created_at > ?;",
+                    (ip_address, batas_waktu),
+                ).fetchone()[0]
         return int(jumlah)
 
-    def evaluasi_pembatalan(self, ip_address: str) -> tuple[str, str]:
-        jumlah = self.hitung_pembatalan_terakhir(ip_address)
+    def evaluasi_pembatalan(
+        self, perangkat_id: str | None, ip_address: str, area_wisata: str | None = None
+    ) -> tuple[str, str]:
+        jumlah = self.hitung_pembatalan_terakhir(perangkat_id, ip_address)
         if jumlah >= self.BATAS_BAN_BATAL:
-            self.blokir_ip_sementara(
+            self.blokir_perangkat(
+                perangkat_id,
                 ip_address,
+                area_wisata,
                 f"Membuat dan membatalkan laporan {jumlah}x dalam {self.WINDOW_BATAL_MENIT} menit",
                 durasi_jam=self.DURASI_BLOKIR_BATAL_JAM,
             )
@@ -261,6 +371,25 @@ class ValidasiKeamanan:
                 f"dalam {self.WINDOW_BATAL_MENIT} menit akan membuat perangkatmu diblokir sementara.",
             )
         return "sukses", "Laporan dibatalkan."
+
+    def bersihkan_data_kedaluwarsa(self) -> None:
+        """Menghapus jejak perangkat/IP yang sudah tidak diperlukan (privasi pengunjung)."""
+        batas = (sekarang() - timedelta(hours=self.SIMPAN_JEJAK_JAM)).isoformat(timespec="seconds")
+        with self._db.get_koneksi() as conn:
+            conn.execute(
+                """
+                UPDATE log_selesai SET ip_pelapor = '', perangkat_id = NULL
+                WHERE selesai_at < ? AND (ip_pelapor != '' OR perangkat_id IS NOT NULL);
+                """,
+                (batas,),
+            )
+            conn.execute("DELETE FROM riwayat_batal WHERE created_at < ?;", (batas,))
+            conn.execute("DELETE FROM gagal_login WHERE created_at < ?;", (batas,))
+            conn.execute("DELETE FROM blokir_ip WHERE blocked_until < ?;", (sekarang_iso(),))
+
+    # ------------------------------------------
+    # Upload foto
+    # ------------------------------------------
 
     def validasi_dan_simpan_foto(
         self, file_storage, folder_upload: Path

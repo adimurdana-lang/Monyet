@@ -18,7 +18,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 - **Notifikasi Getar & Pop-up Panggilan Masuk:** Saat petugas berstatus **Tersedia** dan ada laporan baru masuk, dashboard otomatis menampilkan pop-up panggilan (dengan tombol langsung **Menuju lokasi**), getar perangkat (`navigator.vibrate`), animasi getar, serta nada singkat.
 - **Alur Kerja Terkunci Saat Bertugas:** Saat petugas mengambil laporan (**Menuju lokasi**), status otomatis berubah ke **Sedang sibuk** dan terkunci — petugas tidak dapat mengubah status ke **Tersedia** atau memproses laporan lain sampai laporan aktifnya diselesaikan (**Selesai** / **Palsu**).
 - **Antrean Area & Pembersihan Otomatis:** Seluruh laporan `menunggu` di area tugas terlihat oleh semua pawang area tersebut. Begitu laporan ditandai **Selesai**, **Dibatalkan**, atau **Palsu**, baris laporan aktif dan file fotonya langsung dibersihkan dari database/disk; laporan selesai dipindahkan ringkasannya ke **Log laporan selesai**.
-- **Kelola Perangkat Diblokir:** Melihat dan membuka blokir IP yang tercatat akibat laporan palsu atau pembatalan berulang.
+- **Kelola Perangkat Diblokir:** Melihat dan membuka blokir perangkat di area tugasnya yang tercatat akibat laporan palsu atau pembatalan berulang.
 
 ---
 
@@ -35,7 +35,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 
 ## Akun Petugas Demo (Pengujian Lokal)
 
-Saat aplikasi dijalankan pertama kali, `database.db` otomatis dibuat beserta 4 akun petugas demo dengan password **`pawang123`**:
+Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otomatis dibuat beserta 4 akun petugas demo dengan password **`pawang123`**. Di mode produksi akun demo ini **tidak** dibuat (lihat bagian *Deploy ke Server*).
 
 | Username | Password | Nama Petugas | Area Tugas | Pos Jaga |
 |---|---|---|---|---|
@@ -52,6 +52,7 @@ Saat aplikasi dijalankan pertama kali, `database.db` otomatis dibuat beserta 4 a
 UAS/
 ├── app.py                     # Entry point Flask & routing terpisah (User & Petugas)
 ├── requirements.txt           # Dependensi Python (Flask & Gunicorn)
+├── requirements-dev.txt       # + pytest untuk menjalankan test
 ├── render.yaml                # Konfigurasi Blueprint auto-deploy Render.com
 ├── .gitignore                 # Abaikan cache, venv, database SQLite, .env, log, & foto upload
 ├── README.md                  # Dokumentasi proyek & panduan pengujian
@@ -65,7 +66,8 @@ UAS/
 │   ├── database.py            # Koneksi SQLite, skema 5 tabel, & seed petugas demo
 │   ├── i18n.py                # Kamus bahasa Indonesia & English (ID / EN)
 │   ├── keamanan.py            # Geofencing, CSRF, Honeypot, Rate Limit, Validasi Foto
-│   └── sistem_pawang.py       # Pencarian pawang terdekat, alur tugas, & log selesai
+│   ├── sistem_pawang.py       # Pencarian pawang terdekat, alur tugas, & log selesai
+│   └── waktu.py               # Waktu WITA (UTC+8) untuk seluruh pencatatan
 ├── templates/                 # Template HTML (Jinja2)
 │   ├── _macros.html           # Macro tombol toggle bahasa (ID/EN) & tema (Light/Dark)
 │   ├── base.html              # Mobile app shell, sticky top bar, lightbox, & modal konfirmasi
@@ -73,12 +75,12 @@ UAS/
 │   ├── status.html            # Halaman status laporan & peta posisi pawang
 │   ├── login_pawang.html      # Halaman login khusus petugas
 │   └── dashboard_pawang.html  # Dashboard kerja petugas lapangan
-└── static/
-    ├── favicon.svg            # Icon tab browser monokrom
-    ├── css/
-    │   └── style.css          # Tema Monochrome Mobile-First Light/Dark (Figtree & JetBrains Mono)
-    └── uploads/
-        └── .gitkeep           # Folder penyimpanan foto situasi (diabaikan oleh Git)
+├── static/
+│   ├── favicon.svg            # Icon tab browser monokrom
+│   └── css/
+│       └── style.css          # Tema Monochrome Mobile-First Light/Dark (Figtree & JetBrains Mono)
+├── tests/                     # Test pytest (keamanan, kepemilikan laporan, mode produksi)
+└── instance/                  # Dibuat otomatis, diabaikan Git: database.db, uploads/, secret_key
 ```
 
 ---
@@ -95,9 +97,12 @@ UAS/
 ## Lapisan Keamanan
 
 - **Geofencing Server-Side (Haversine):** Backend menolak laporan jika koordinat berada di luar radius Pura Uluwatu (`1500 m`) atau Sangeh Monkey Forest (`1000 m`).
-- **Privasi Status Berbasis Session:** `/status/<id>` dan `/api/status/<id>` hanya dapat diakses dari perangkat pelapor yang membuat laporan tersebut.
-- **Anti-Spam & Batas Pembatalan:** Maksimal 1 laporan aktif per IP + cooldown 2 menit setelah laporan selesai. Pembatalan berulang **3–4x dalam 60 menit** memunculkan peringatan, dan pembatalan **ke-5 dalam 60 menit** otomatis memblokir perangkat selama 1 jam. Laporan palsu yang ditandai petugas memblokir IP selama 24 jam.
-- **Proteksi Login Petugas:** Penguncian sementara 10 menit setelah 5 kali percobaan login gagal berturut-turut, dengan password di-hash menggunakan `werkzeug.security`.
+- **Identitas Per Perangkat, Bukan Per IP:** Setiap browser mendapat ID perangkat acak di cookie session bertanda tangan (30 hari). Banyak pengunjung di tempat wisata berbagi satu IP (wifi publik, CGNAT operator seluler), jadi batas laporan, blokir, dan kepemilikan laporan diikat ke perangkat.
+- **Privasi Status & Foto:** `/status/<id>`, `/api/status/<id>`, dan pembatalan hanya bisa dilakukan perangkat yang membuat laporan. Foto situasi disimpan di luar folder `static` dan hanya dilayani lewat `/foto/<nama>` untuk pelapor pemiliknya atau petugas di area laporan.
+- **Anti-Spam & Batas Pembatalan:** Maksimal 1 laporan aktif per perangkat (dan 5 per IP sebagai rem kasar) + cooldown 2 menit setelah laporan selesai. Pembatalan berulang **3–4x dalam 60 menit** memunculkan peringatan, dan pembatalan **ke-5 dalam 60 menit** otomatis memblokir perangkat selama 1 jam. Laporan palsu yang ditandai petugas memblokir perangkat selama 24 jam; jaringan (IP) baru ikut diblokir jika **3 perangkat** atau lebih darinya diblokir dalam 24 jam.
+- **Retensi Data:** IP dan ID perangkat pada log laporan selesai dihapus setelah 24 jam; riwayat pembatalan dan percobaan login lama ikut dibersihkan.
+- **Proteksi Login Petugas:** Penguncian sementara 10 menit setelah 5 kali percobaan login gagal, tercatat di database (tetap berlaku setelah restart), dengan password di-hash menggunakan `werkzeug.security`.
+- **Konfigurasi Aman:** Mode debug mati secara default, server lokal hanya mendengarkan `127.0.0.1`, dan mode produksi menolak berjalan tanpa `FLASK_SECRET_KEY`. Leaflet dimuat dengan *Subresource Integrity*.
 - **Proteksi Web Standar:** Token CSRF pada seluruh form `POST`, honeypot anti-bot tanpa CAPTCHA, auto-escaping Jinja2 (anti-XSS), SQLite parameterized query `?` (anti-SQL Injection), serta validasi ekstensi, ukuran (maks 10 MB), dan *magic bytes* (JPEG/PNG/WebP) pada file foto.
 
 ---
@@ -121,7 +126,30 @@ UAS/
    ```bash
    python app.py
    ```
-   *(Opsional: atur environment variable `FLASK_SECRET_KEY` jika ingin mengganti kunci session default).*
+   *Opsional:* `FLASK_DEBUG=1` untuk mode debug, atau `HOST=0.0.0.0` agar bisa dicoba dari HP di wifi yang sama (debug otomatis dimatikan bila server terbuka ke jaringan). Database, foto, dan secret key lokal tersimpan di folder `instance/`.
 5. Buka di browser:
    - **Pengunjung (User):** `http://127.0.0.1:5000/`
    - **Petugas (Pawang):** `http://127.0.0.1:5000/petugas/login`
+
+---
+
+## Menjalankan Test
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+---
+
+## Deploy ke Server
+
+Mode produksi aktif otomatis di Render, atau dengan `SIPAWANG_ENV=production` di server lain. Environment variable:
+
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `FLASK_SECRET_KEY` | Ya | Kunci session acak dan panjang. Aplikasi menolak berjalan tanpanya. |
+| `PAWANG_PASSWORD_AWAL` | Untuk akun awal | Password 4 akun pawang awal (min. 10 karakter). Tanpa ini tidak ada akun petugas yang dibuat. |
+| `DATA_DIR` | Disarankan | Folder disk permanen untuk database & foto. |
+
+Paket **free** Render tidak punya disk permanen, sehingga database dan foto hilang setiap redeploy atau restart. Untuk data permanen, gunakan paket dengan *persistent disk* dan arahkan `DATA_DIR` ke sana (contoh ada di `render.yaml`).
