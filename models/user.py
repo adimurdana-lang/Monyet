@@ -43,15 +43,22 @@ class Pelapor(User):
         warna_baju: str,
         ciri_pakaian: str = "",
         nama: str = "Pengunjung",
+        perangkat_id: str | None = None,
     ):
         super().__init__(user_id=None, nama=nama)
         self._ip_address = ip_address
+        self._perangkat_id = perangkat_id
         self._warna_baju = warna_baju.strip()
         self._ciri_pakaian = ciri_pakaian.strip()
 
     @property
     def ip_address(self) -> str:
         return self._ip_address
+
+    @property
+    def perangkat_id(self) -> str | None:
+        """ID acak per browser (dari cookie session), dipakai sebagai identitas pelapor."""
+        return self._perangkat_id
 
     @property
     def warna_baju(self) -> str:

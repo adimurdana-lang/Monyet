@@ -109,7 +109,7 @@
                     {% endif %}
 
                     {% if item.foto_filename %}
-                        {% set foto_url = url_for('static', filename='uploads/' ~ item.foto_filename) %}
+                        {% set foto_url = url_for('foto_laporan', nama=item.foto_filename) %}
                         <div class="call-photo">
                             <img
                                 src="{{ foto_url }}"
@@ -268,7 +268,7 @@
             {% for b in daftar_blokir %}
                 <div class="block-card">
                     <div>
-                        <strong class="mono-tag-dark">{{ b.ip_address }}</strong>
+                        <strong class="mono-tag-dark">{% if b.perangkat_id %}{{ t.device_prefix }} {{ b.perangkat_id[:8] }}{% else %}{{ t.network_prefix }} {{ b.ip_address }}{% endif %}</strong>
                         <span class="block-meta">{{ b.alasan }}</span>
                         <span class="block-meta">{{ t.until_prefix }} {{ b.blocked_until.replace('T', ' ') }}</span>
                     </div>

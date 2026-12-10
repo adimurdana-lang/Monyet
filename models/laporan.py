@@ -57,6 +57,7 @@ class Laporan:
         status: str = STATUS_MENUNGGU,
         id_pawang: int | None = None,
         jarak_pawang: float | None = None,
+        perangkat_id: str | None = None,
     ):
         self._id = laporan_id
         self._area_wisata = area_wisata.lower()
@@ -65,6 +66,7 @@ class Laporan:
         self._ciri_pakaian = ciri_pakaian.strip()[:150]
         self._lokasi_kejadian = lokasi_kejadian
         self._ip_pelapor = ip_pelapor
+        self._perangkat_id = perangkat_id
         self._catatan = catatan.strip()[:120]
         self._foto_filename = foto_filename
         self.__status = status  # Private attribute (Encapsulation)
@@ -103,6 +105,10 @@ class Laporan:
     @property
     def ip_pelapor(self) -> str:
         return self._ip_pelapor
+
+    @property
+    def perangkat_id(self) -> str | None:
+        return self._perangkat_id
 
     @property
     def catatan(self) -> str:

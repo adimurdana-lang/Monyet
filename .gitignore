@@ -23,9 +23,9 @@ ENV/
 .env
 .env.*
 
-# Foto upload lokal (folder tetap ada lewat .gitkeep)
-static/uploads/*
-!static/uploads/.gitkeep
+# Data lokal: database, foto upload & secret key (lihat DATA_DIR di app.py)
+instance/
+static/uploads/
 
 # Log, editor, & OS
 *.log

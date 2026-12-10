@@ -1,4 +1,8 @@
 import os
+import re
+import secrets
+import sys
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 from flask import (
@@ -6,8 +10,10 @@ from flask import (
     flash,
     jsonify,
     redirect,
+    abort,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -22,22 +28,64 @@ from services import (
     ambil_teks,
     terjemahkan_nilai,
 )
+from services.database import PASSWORD_DEMO
 
 BASE_DIR = Path(__file__).resolve().parent
-UPLOAD_DIR = BASE_DIR / "static" / "uploads"
-DB_PATH = BASE_DIR / "database.db"
+# Mode produksi: otomatis di Render, atau set SIPAWANG_ENV=production di server lain.
+PRODUKSI = bool(os.environ.get("RENDER")) or os.environ.get("SIPAWANG_ENV") == "production"
+# Database & foto disimpan di luar folder static. Di server, arahkan DATA_DIR ke disk permanen.
+DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR / "instance").resolve()
+UPLOAD_DIR = DATA_DIR / "uploads"
+DB_PATH = DATA_DIR / "database.db"
+POLA_NAMA_FOTO = re.compile(r"^[0-9a-f]{32}\.(jpg|jpeg|png|webp)$")
+
+
+def _baca_secret_key() -> str:
+    """
+    Produksi wajib memakai FLASK_SECRET_KEY dari environment. Di lokal, kunci acak
+    dibuat sekali lalu disimpan di DATA_DIR agar session tidak hilang saat restart.
+    """
+    kunci = os.environ.get("FLASK_SECRET_KEY")
+    if kunci:
+        return kunci
+    if PRODUKSI:
+        raise RuntimeError("FLASK_SECRET_KEY wajib diatur di mode produksi.")
+    file_kunci = DATA_DIR / "secret_key"
+    if file_kunci.exists():
+        return file_kunci.read_text(encoding="utf-8").strip()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    kunci = secrets.token_hex(32)
+    file_kunci.write_text(kunci, encoding="utf-8")
+    return kunci
+
+
+def _password_awal_pawang() -> str | None:
+    """
+    Lokal: akun demo memakai password 'pawang123'.
+    Produksi: akun awal hanya dibuat jika PAWANG_PASSWORD_AWAL diatur (min. 10 karakter).
+    """
+    if not PRODUKSI:
+        return PASSWORD_DEMO
+    password = os.environ.get("PAWANG_PASSWORD_AWAL", "")
+    if len(password) >= 10 and password != PASSWORD_DEMO:
+        return password
+    if password:
+        print("PERINGATAN: PAWANG_PASSWORD_AWAL minimal 10 karakter. Akun awal tidak dibuat.", file=sys.stderr)
+    return None
+
 
 app = Flask(__name__)
 app.url_map.strict_slashes = False
-# Gunakan SECRET_KEY dari environment jika ada; fallback aman untuk dijalankan di lokal
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-kunci-rahasia-pawang-monyet-bali")
+app.secret_key = _baca_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
+if PRODUKSI:
+    app.config["SESSION_COOKIE_SECURE"] = True
 if os.environ.get("RENDER"):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-    app.config["SESSION_COOKIE_SECURE"] = True
 
 
 @app.errorhandler(413)
@@ -46,9 +94,16 @@ def file_terlalu_besar(_err):
     return redirect(url_for("halaman_utama"))
 
 # Inisialisasi objek utama (OOP)
-database = Database(DB_PATH)
+database = Database(DB_PATH, password_awal_pawang=_password_awal_pawang())
 keamanan = ValidasiKeamanan(database)
 sistem = SistemPawang(database, keamanan, upload_dir=UPLOAD_DIR)
+
+if PRODUKSI and database.akun_masih_password_demo():
+    print(
+        "PERINGATAN: akun berikut masih memakai password demo publik: "
+        + ", ".join(database.akun_masih_password_demo()),
+        file=sys.stderr,
+    )
 
 
 def ambil_csrf_token() -> str:
@@ -60,6 +115,16 @@ def ambil_csrf_token() -> str:
 
 def ambil_ip_klien() -> str:
     return request.remote_addr or "127.0.0.1"
+
+
+def ambil_perangkat_id() -> str:
+    """ID acak per browser, disimpan di cookie session bertanda tangan (30 hari)."""
+    perangkat_id = session.get("perangkat_id")
+    if not isinstance(perangkat_id, str) or len(perangkat_id) != 32:
+        perangkat_id = keamanan.buat_perangkat_id()
+        session["perangkat_id"] = perangkat_id
+    session.permanent = True
+    return perangkat_id
 
 
 def csrf_valid() -> bool:
@@ -226,17 +291,19 @@ def kirim_laporan():
         return redirect(url_for("halaman_utama"))
 
     ip_pelapor = ambil_ip_klien()
+    perangkat_id = ambil_perangkat_id()
 
-    # 3. Cek apakah IP diblokir karena laporan palsu sebelumnya
-    aman_blokir, pesan_blokir = keamanan.cek_blokir_ip(ip_pelapor)
+    # 3. Cek apakah perangkat (atau jaringannya) diblokir karena laporan palsu sebelumnya
+    aman_blokir, pesan_blokir = keamanan.cek_blokir(perangkat_id, ip_pelapor)
     if not aman_blokir:
         flash(pesan_blokir, "error")
         return redirect(url_for("halaman_utama"))
 
     # 4. Cek batas laporan aktif & cooldown anti-spam
-    aman_batas, pesan_batas, id_aktif = keamanan.cek_batas_laporan(ip_pelapor)
+    aman_batas, pesan_batas, id_aktif = keamanan.cek_batas_laporan(perangkat_id, ip_pelapor)
     if not aman_batas:
         flash(pesan_batas, "error")
+        # id_aktif hanya terisi jika laporan itu dibuat oleh perangkat ini sendiri
         if id_aktif:
             tandai_laporan_milik(id_aktif)
             return redirect(url_for("status_laporan", laporan_id=id_aktif))
@@ -318,6 +385,7 @@ def kirim_laporan():
         ip_address=ip_pelapor,
         warna_baju=warna_baju,
         ciri_pakaian=ciri_pakaian,
+        perangkat_id=perangkat_id,
     )
     laporan = sistem.buat_laporan(
         pelapor=pelapor,
@@ -379,6 +447,19 @@ def api_status_laporan(laporan_id: int):
             }
         )
     return jsonify({"status": "cleared", "id_pawang": None}), 200
+
+
+@app.route("/foto/<nama>")
+def foto_laporan(nama: str):
+    """Foto situasi hanya untuk pelapor pemiliknya atau petugas di area laporan."""
+    if not POLA_NAMA_FOTO.match(nama):
+        abort(404)
+    laporan_saya = [x for x in session.get("laporan_saya", []) if isinstance(x, int)]
+    if not sistem.foto_boleh_dilihat(nama, laporan_saya, ambil_pawang_aktif()):
+        abort(404)
+    resp = send_from_directory(UPLOAD_DIR, nama)
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
 
 
 @app.route("/status/<int:laporan_id>/batal", methods=["POST"])
@@ -478,7 +559,7 @@ def dashboard_pawang():
         return redirect(url_for("login_pawang"))
 
     daftar_laporan = sistem.ambil_laporan_untuk_pawang(pawang)
-    daftar_blokir = sistem.ambil_daftar_blokir()
+    daftar_blokir = sistem.ambil_daftar_blokir(pawang.area_tugas)
     log_selesai = sistem.ambil_log_selesai(pawang.area_tugas)
     ringkasan = sistem.ringkasan_area(pawang.area_tugas)
     sedang_bertugas = sistem.sedang_menangani_laporan(pawang.id)
@@ -562,21 +643,31 @@ def aksi_laporan_pawang(laporan_id: int):
 
 @app.route("/petugas/hapus-blokir/<int:blokir_id>", methods=["POST"])
 def hapus_blokir_pawang(blokir_id: int):
-    if not ambil_pawang_aktif():
+    pawang = ambil_pawang_aktif()
+    if not pawang:
         return redirect(url_for("login_pawang"))
     if not csrf_valid():
         flash("Sesi tidak valid. Coba ulangi.", "error")
         return redirect(url_for("dashboard_pawang"))
 
-    sistem.hapus_blokir_ip(blokir_id)
-    flash("Blokir perangkat sudah dibuka.", "sukses")
+    if sistem.hapus_blokir_ip(blokir_id, pawang.area_tugas):
+        flash("Blokir perangkat sudah dibuka.", "sukses")
+    else:
+        flash("Blokir tidak ditemukan di area tugas Anda.", "error")
     return redirect(url_for("dashboard_pawang"))
 
 
 if __name__ == "__main__":
+    # Debug hanya aktif jika FLASK_DEBUG=1, dan server hanya terbuka untuk laptop ini.
+    # Untuk mencoba dari HP di wifi yang sama, set HOST=0.0.0.0 (tanpa FLASK_DEBUG).
+    debug = os.environ.get("FLASK_DEBUG") == "1" and not PRODUKSI
+    host = os.environ.get("HOST", "127.0.0.1")
+    if host not in ("127.0.0.1", "localhost"):
+        debug = False  # Debugger Werkzeug tidak boleh terbuka ke jaringan
+    port = int(os.environ.get("PORT", "5000"))
     print("====================================================")
     print("SiPawang Bali aktif!")
-    print("URL Pengunjung (User) : http://127.0.0.1:5000/")
-    print("URL Petugas (Pawang)  : http://127.0.0.1:5000/petugas/login")
+    print(f"URL Pengunjung (User) : http://127.0.0.1:{port}/")
+    print(f"URL Petugas (Pawang)  : http://127.0.0.1:{port}/petugas/login")
     print("====================================================")
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(debug=debug, host=host, port=port)

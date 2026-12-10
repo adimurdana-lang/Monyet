@@ -1,4 +1,3 @@
-from datetime import datetime
 from pathlib import Path
 from werkzeug.security import check_password_hash
 
@@ -7,6 +6,7 @@ from models.lokasi import Lokasi
 from models.user import Pawang, Pelapor
 from services.database import Database
 from services.keamanan import ValidasiKeamanan
+from services.waktu import sekarang_iso
 
 
 class SistemPawang:
@@ -61,6 +61,7 @@ class SistemPawang:
             status=row["status"],
             id_pawang=row["id_pawang"],
             jarak_pawang=row["jarak_pawang"],
+            perangkat_id=row["perangkat_id"],
         )
 
     def ambil_semua_pawang(self, area: str | None = None) -> list[Pawang]:
@@ -107,21 +108,25 @@ class SistemPawang:
             ip_pelapor=pelapor.ip_address,
             catatan=catatan,
             foto_filename=foto_filename,
+            perangkat_id=pelapor.perangkat_id,
         )
+
+        self._keamanan.bersihkan_data_kedaluwarsa()
 
         pawang_terdekat, jarak = self.cari_pawang_terdekat(lokasi, area_wisata)
         if pawang_terdekat is not None and jarak is not None:
             laporan.tugaskan_pawang(pawang_terdekat.id, jarak)
 
-        waktu = datetime.now().isoformat(timespec="seconds")
+        waktu = sekarang_iso()
         with self._db.get_koneksi() as conn:
             cursor = conn.execute(
                 """
                 INSERT INTO laporan (
                     area_wisata, jenis_barang, warna_baju, ciri_pakaian, catatan, foto_filename,
-                    lat, lng, ip_pelapor, id_pawang, jarak_pawang, status, created_at, updated_at
+                    lat, lng, ip_pelapor, perangkat_id, id_pawang, jarak_pawang, status,
+                    created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     laporan.area_wisata,
@@ -133,6 +138,7 @@ class SistemPawang:
                     laporan.lokasi_kejadian.lat,
                     laporan.lokasi_kejadian.lng,
                     laporan.ip_pelapor,
+                    laporan.perangkat_id,
                     laporan.id_pawang,
                     laporan.jarak_pawang,
                     laporan.status,
@@ -270,7 +276,10 @@ class SistemPawang:
                 "SELECT COUNT(*) FROM log_selesai WHERE area_wisata = ?;",
                 (pawang.area_tugas,),
             ).fetchone()[0]
-            blok = conn.execute("SELECT COUNT(*) FROM blokir_ip;").fetchone()[0]
+            blok = conn.execute(
+                "SELECT COUNT(*) FROM blokir_ip WHERE area_wisata = ? OR area_wisata IS NULL;",
+                (pawang.area_tugas,),
+            ).fetchone()[0]
             row_p = conn.execute(
                 "SELECT status FROM pawang WHERE id = ?;", (pawang.id,)
             ).fetchone()
@@ -301,7 +310,7 @@ class SistemPawang:
             )
 
         laporan = self._row_ke_laporan(row)
-        waktu = datetime.now().isoformat(timespec="seconds")
+        waktu = sekarang_iso()
 
         try:
             if aksi == "ambil":
@@ -328,9 +337,10 @@ class SistemPawang:
                         """
                         INSERT INTO log_selesai (
                             laporan_id, area_wisata, jenis_barang, warna_baju, ciri_pakaian,
-                            catatan, lat, lng, ip_pelapor, nama_pawang, created_at, selesai_at
+                            catatan, lat, lng, ip_pelapor, perangkat_id, nama_pawang,
+                            created_at, selesai_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                         """,
                         (
                             laporan.id,
@@ -342,6 +352,7 @@ class SistemPawang:
                             row["lat"],
                             row["lng"],
                             row["ip_pelapor"],
+                            row["perangkat_id"],
                             pawang.nama,
                             row["created_at"],
                             waktu,
@@ -358,8 +369,10 @@ class SistemPawang:
                     conn.execute("DELETE FROM laporan WHERE id = ?;", (laporan.id,))
                 self._hapus_file_foto(row["foto_filename"])
                 self._buka_status_jika_kosong(pawang)
-                self._keamanan.blokir_ip_sementara(
+                self._keamanan.blokir_perangkat(
+                    laporan.perangkat_id,
                     laporan.ip_pelapor,
+                    laporan.area_wisata,
                     f"Laporan #{laporan.id} ditandai palsu oleh {pawang.nama}",
                 )
                 return (
@@ -405,8 +418,10 @@ class SistemPawang:
             if pawang:
                 self._buka_status_jika_kosong(pawang)
 
-        self._keamanan.catat_pembatalan(laporan.ip_pelapor)
-        kategori, pesan = self._keamanan.evaluasi_pembatalan(laporan.ip_pelapor)
+        self._keamanan.catat_pembatalan(laporan.perangkat_id, laporan.ip_pelapor)
+        kategori, pesan = self._keamanan.evaluasi_pembatalan(
+            laporan.perangkat_id, laporan.ip_pelapor, laporan.area_wisata
+        )
         return True, kategori, pesan
 
     def ambil_log_selesai(self, area: str, limit: int = 20) -> list[dict]:
@@ -439,19 +454,40 @@ class SistemPawang:
             "selesai": int(selesai_n),
         }
 
-    def ambil_daftar_blokir(self) -> list[dict]:
-        sekarang = datetime.now().isoformat(timespec="seconds")
+    def ambil_daftar_blokir(self, area: str) -> list[dict]:
+        """Blokir aktif di area petugas (blokir lama tanpa area tetap terlihat semua petugas)."""
+        sekarang = sekarang_iso()
         with self._db.get_koneksi() as conn:
             rows = conn.execute(
                 """
                 SELECT * FROM blokir_ip
                 WHERE blocked_until > ?
+                  AND (area_wisata = ? OR area_wisata IS NULL)
                 ORDER BY id DESC;
                 """,
-                (sekarang,),
+                (sekarang, area.lower()),
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def hapus_blokir_ip(self, blokir_id: int) -> None:
+    def hapus_blokir_ip(self, blokir_id: int, area: str) -> bool:
         with self._db.get_koneksi() as conn:
-            conn.execute("DELETE FROM blokir_ip WHERE id = ?;", (blokir_id,))
+            cursor = conn.execute(
+                "DELETE FROM blokir_ip WHERE id = ? AND (area_wisata = ? OR area_wisata IS NULL);",
+                (blokir_id, area.lower()),
+            )
+        return cursor.rowcount > 0
+
+    def foto_boleh_dilihat(
+        self, foto_filename: str, laporan_saya: list[int], pawang: Pawang | None
+    ) -> bool:
+        """Foto hanya untuk pelapor pemilik laporan atau petugas di area laporan."""
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                "SELECT id, area_wisata FROM laporan WHERE foto_filename = ? LIMIT 1;",
+                (foto_filename,),
+            ).fetchone()
+        if not row:
+            return False
+        if pawang and pawang.area_tugas == row["area_wisata"]:
+            return True
+        return row["id"] in laporan_saya
