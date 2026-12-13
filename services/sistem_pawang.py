@@ -1,3 +1,5 @@
+import math
+from datetime import datetime, timedelta
 from pathlib import Path
 from werkzeug.security import check_password_hash
 
@@ -6,7 +8,7 @@ from models.lokasi import Lokasi
 from models.user import Pawang, Pelapor
 from services.database import Database
 from services.keamanan import ValidasiKeamanan
-from services.waktu import sekarang_iso
+from services.waktu import sekarang, sekarang_iso
 
 
 class SistemPawang:
@@ -149,6 +151,48 @@ class SistemPawang:
             laporan.id = cursor.lastrowid
         return laporan
 
+    @staticmethod
+    def hitung_eta(
+        jarak_meter: float | None,
+        status: str = Laporan.STATUS_MENUNGGU,
+        updated_at: str | None = None,
+    ) -> dict:
+        """Menghitung estimasi waktu tiba pawang berdasarkan jarak dan status laporan."""
+        if jarak_meter is None or status == Laporan.STATUS_SELESAI:
+            return {
+                "eta_menit": None,
+                "eta_sisa_menit": None,
+                "eta_jam_tiba": None,
+                "eta_detik_total": None,
+                "eta_berlalu_detik": 0,
+            }
+
+        if status == Laporan.STATUS_DIPROSES:
+            eta_menit = Lokasi.estimasi_menit_dari_jarak(jarak_meter, buffer_menit=0)
+            eta_detik_total = eta_menit * 60
+            try:
+                waktu_mulai = datetime.fromisoformat(updated_at) if updated_at else sekarang()
+            except ValueError:
+                waktu_mulai = sekarang()
+            berlalu = max(0, int((sekarang() - waktu_mulai).total_seconds()))
+            sisa_detik = max(0, eta_detik_total - berlalu)
+            eta_sisa_menit = 0 if sisa_detik == 0 else math.ceil(sisa_detik / 60)
+            eta_jam_tiba = (waktu_mulai + timedelta(minutes=eta_menit)).strftime("%H:%M")
+        else:
+            eta_menit = Lokasi.estimasi_menit_dari_jarak(jarak_meter, buffer_menit=1)
+            eta_detik_total = eta_menit * 60
+            berlalu = 0
+            eta_sisa_menit = eta_menit
+            eta_jam_tiba = (sekarang() + timedelta(minutes=eta_menit)).strftime("%H:%M")
+
+        return {
+            "eta_menit": eta_menit,
+            "eta_sisa_menit": eta_sisa_menit,
+            "eta_jam_tiba": eta_jam_tiba,
+            "eta_detik_total": eta_detik_total,
+            "eta_berlalu_detik": berlalu,
+        }
+
     def ambil_detail_laporan(self, laporan_id: int) -> dict | None:
         with self._db.get_koneksi() as conn:
             row = conn.execute(
@@ -161,7 +205,17 @@ class SistemPawang:
                 """,
                 (laporan_id,),
             ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        data = dict(row)
+        data.update(
+            self.hitung_eta(
+                data.get("jarak_pawang"),
+                data.get("status", Laporan.STATUS_MENUNGGU),
+                data.get("updated_at"),
+            )
+        )
+        return data
 
     def laporan_masih_aktif(self, laporan_id: int) -> bool:
         with self._db.get_koneksi() as conn:
@@ -188,6 +242,7 @@ class SistemPawang:
         data["pawang_lng"] = None
         data["jarak_pawang"] = None
         data["foto_filename"] = None
+        data.update(self.hitung_eta(None, Laporan.STATUS_SELESAI))
         return data
 
     def login_pawang(self, username: str, password: str) -> Pawang | None:
@@ -257,7 +312,9 @@ class SistemPawang:
         for row in rows:
             item = dict(row)
             titik_laporan = Lokasi(row["lat"], row["lng"])
-            item["jarak_sekarang"] = pawang.posisi.hitung_jarak_ke(titik_laporan)
+            jarak_skrg = pawang.posisi.hitung_jarak_ke(titik_laporan)
+            item["jarak_sekarang"] = jarak_skrg
+            item["eta_menit"] = Lokasi.estimasi_menit_dari_jarak(jarak_skrg, buffer_menit=0)
             hasil.append(item)
         return hasil
 

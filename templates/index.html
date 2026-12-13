@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
 {% block title %}{{ t.index_title }}{% endblock %}
 
 {% block head_extra %}
@@ -7,257 +7,322 @@
 {% endblock %}
 
 {% block topbar %}
-<header class="app-bar">
-    {{ lang_btn(t) }}
-    <span class="bar-title">SiPawang</span>
-    {{ theme_btn(t) }}
+<header class="site-header">
+    <div class="header-inner">
+        <a href="{{ url_for('halaman_utama') }}" class="brand-link">
+            {{ brand_logo() }}
+            <span class="brand-name">SiPawang Bali</span>
+        </a>
+
+        <div class="header-tools">
+            {{ lang_btn(t) }}
+            {{ theme_btn(t) }}
+        </div>
+    </div>
 </header>
 {% endblock %}
 
 {% block content %}
-
-<section class="hero-intro">
-    <h1>{{ t.hero_h1 }}</h1>
-    <span class="inline-black-pill" id="hero-area-pill">
-        <span id="hero-area-text">{{ t.hero_pill_init }}</span>
-    </span>
-    <p class="intro-sub">{{ t.hero_sub }}</p>
-</section>
-
-<div class="pill-rail" role="group" aria-label="{{ t.loc_group_aria }}">
-    <button type="button" id="btn-gps" class="rail-pill">{{ t.btn_gps }}</button>
-    {% for key, item in preset_simulasi.items() %}
-        <button
-            type="button"
-            class="rail-pill {% if key == 'luar_area' %}is-outside{% endif %}"
-            data-lat="{{ item.lat }}"
-            data-lng="{{ item.lng }}"
-            data-label="{{ opt_label(item.label) }}"
-        >
-            {{ opt_label(item.label) }}
-        </button>
-    {% endfor %}
-</div>
-
-<!-- Live Interactive Map + Animated Dispatch Workflow -->
-<section class="map-stage">
-    <div class="map-viewport">
-        <!-- Fallback minimalist SVG map when offline -->
-        <svg class="map-svg-fallback" viewBox="0 0 400 280" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <rect width="400" height="280" fill="#F2F3F6"/>
-            <path d="M-20 55 Q 90 75, 195 45 T 420 70" stroke="#FFFFFF" stroke-width="10" fill="none"/>
-            <path d="M-10 170 Q 120 140, 230 185 T 420 150" stroke="#FFFFFF" stroke-width="12" fill="none"/>
-            <path d="M90 -10 Q 115 120, 80 290" stroke="#FFFFFF" stroke-width="8" fill="none"/>
-            <path d="M275 -10 Q 255 135, 300 290" stroke="#FFFFFF" stroke-width="9" fill="none"/>
-        </svg>
-
-        <!-- Real Leaflet Map Container -->
-        <div id="live-map" class="leaflet-canvas" aria-label="Peta lokasi dan posisi pawang"></div>
-
-        <!-- Radar Sweep Overlay (plays once during location scan) -->
-        <div class="scan-ring" id="scan-ring" aria-hidden="true"></div>
-
-        <!-- Floating Top Tag -->
-        <span class="map-top-tag" id="map-top-tag">{{ t.map_top_idle }}</span>
-
-        <!-- Floating Right Circular Actions -->
-        <div class="map-fab-stack">
-            <button type="button" id="btn-gps-fab" class="fab-circle" aria-label="{{ t.btn_gps_aria }}" title="{{ t.btn_gps_aria }}">
-                <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="3 11 22 2 13 21 11 13 3 11"/>
-                </svg>
-            </button>
-            <a href="#bagian-form" class="fab-circle" aria-label="{{ t.btn_to_form_aria }}" title="{{ t.btn_to_form_aria }}">
-                <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 5v14M5 12l7 7 7-7"/>
-                </svg>
-            </a>
-        </div>
-    </div>
-
-    <!-- Live Workflow Stepper Strip -->
-    <div class="workflow-strip" id="workflow-strip" aria-live="polite">
-        <span class="wf-step" id="wf-1"><i>1</i>{{ t.wf_1 }}</span>
-        <span class="wf-arrow" aria-hidden="true">›</span>
-        <span class="wf-step" id="wf-2"><i>2</i>{{ t.wf_2 }}</span>
-        <span class="wf-arrow" aria-hidden="true">›</span>
-        <span class="wf-step" id="wf-3"><i>3</i>{{ t.wf_3 }}</span>
-    </div>
-
-    <!-- Detected Pawangs Summary Drawer -->
-    <div class="dispatch-panel" id="status-lokasi" aria-live="polite">
-        <div class="dispatch-idle">
-            <strong>{{ t.dispatch_idle_title }}</strong>
-            <p>{{ t.dispatch_idle_desc }}</p>
-        </div>
-    </div>
-</section>
-
-<!-- Report Form -->
-<form action="{{ url_for('kirim_laporan') }}" method="POST" enctype="multipart/form-data" id="bagian-form" class="filter-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="lat" id="input-lat" value="">
-    <input type="hidden" name="lng" id="input-lng" value="">
-
-    {# Honeypot anti-bot #}
-    <div class="hp-field" aria-hidden="true">
-        <label for="website">Website</label>
-        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
-    </div>
-
-    <section class="filter-block" id="blok-barang">
-        <div class="block-head">
-            <h2>{{ t.sec_item_title }}</h2>
-            <span class="block-hint">{{ t.sec_item_hint }}</span>
-        </div>
-
-        <div class="choice-pills">
-            {% for barang in barang_list %}
-                <label class="pill-choice">
-                    <input type="checkbox" name="jenis_barang" value="{{ barang }}" data-label="{{ opt_label(barang) }}">
-                    <span>{{ opt_label(barang) }}</span>
-                </label>
-            {% endfor %}
-        </div>
-
-        <p id="err-barang" class="field-error" hidden>{{ t.err_item }}</p>
-
-        <div id="wrap-barang-lainnya" class="sub-input-wrap" hidden>
-            <label for="barang_lainnya" class="mini-label">{{ t.lbl_item_other }}</label>
-            <input
-                type="text"
-                id="barang_lainnya"
-                name="barang_lainnya"
-                maxlength="45"
-                class="pill-input"
-                placeholder="{{ t.ph_item_other }}"
-            >
+<div class="page-container">
+    <section class="hero-strip">
+        <div class="hero-copy">
+            <h1>{{ t.hero_h1 }}</h1>
+            <p class="intro-sub">{{ t.hero_sub }}</p>
         </div>
     </section>
 
-    <hr class="soft-divider">
+    <div class="report-layout">
+        <!-- Kolom Kiri: Lokasi, Peta Bersih & Daftar Pawang -->
+        <section class="map-card location-panel" aria-labelledby="step1-heading">
+            <div class="location-toolbar">
+                <div class="toolbar-head">
+                    <h2 id="step1-heading">{{ t.step1_title }}</h2>
+                    <span class="loc-status-text" id="map-top-tag">{{ t.map_top_idle }}</span>
+                </div>
 
-    <section class="filter-block">
-        <div class="block-head">
-            <h2>{{ t.sec_color_title }}</h2>
-            <span class="block-hint">{{ t.sec_color_hint }}</span>
-        </div>
+                <div class="location-controls">
+                    <button type="button" id="btn-gps" class="btn-gps-primary">
+                        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                        </svg>
+                        <span>{{ t.btn_gps_full }}</span>
+                    </button>
 
-        <div class="choice-pills">
-            {% for warna in warna_list %}
-                {% set slug = warna|lower|replace('-', '') %}
-                <label class="pill-choice">
-                    <input type="radio" name="warna_baju" value="{{ warna }}" data-label="{{ opt_label(warna) }}" required>
-                    <span>
-                        <i class="color-dot dot-{{ slug }}" aria-hidden="true"></i>
-                        {{ opt_label(warna) }}
-                    </span>
-                </label>
-            {% endfor %}
-        </div>
-
-        <div id="wrap-warna-lainnya" class="sub-input-wrap" hidden>
-            <label for="warna_lainnya" class="mini-label">{{ t.lbl_color_other }}</label>
-            <input
-                type="text"
-                id="warna_lainnya"
-                name="warna_lainnya"
-                maxlength="40"
-                class="pill-input"
-                placeholder="{{ t.ph_color_other }}"
-            >
-        </div>
-    </section>
-
-    <hr class="soft-divider">
-
-    <section class="filter-block">
-        <div class="block-head">
-            <h2>{{ t.sec_trait_title }}</h2>
-            <span class="block-hint">{{ t.sec_trait_hint }}</span>
-        </div>
-
-        <div class="choice-pills">
-            {% for ciri in ciri_pakaian_opsi %}
-                <label class="pill-choice">
-                    <input type="checkbox" name="ciri_pakaian" value="{{ ciri }}" data-label="{{ opt_label(ciri) }}">
-                    <span>{{ opt_label(ciri) }}</span>
-                </label>
-            {% endfor %}
-        </div>
-
-        <div class="sub-input-wrap">
-            <input
-                type="text"
-                id="ciri_pakaian_detail"
-                name="ciri_pakaian_detail"
-                maxlength="80"
-                class="pill-input"
-                placeholder="{{ t.ph_trait_detail }}"
-            >
-        </div>
-    </section>
-
-    <hr class="soft-divider">
-
-    <section class="filter-block">
-        <div class="block-head">
-            <h2>{{ t.sec_note_title }}</h2>
-            <span class="block-hint">{{ t.sec_note_hint }}</span>
-        </div>
-
-        <div class="sub-input-wrap no-top">
-            <label for="catatan" class="mini-label">{{ t.lbl_landmark }}</label>
-            <input
-                type="text"
-                id="catatan"
-                name="catatan"
-                maxlength="120"
-                class="pill-input"
-                placeholder="{{ t.ph_landmark }}"
-            >
-        </div>
-
-        <div class="photo-note-card">
-            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-                <circle cx="12" cy="13" r="4"/>
-            </svg>
-            <p>{{ t.photo_note_html|safe }}</p>
-        </div>
-
-        <label for="foto" class="camera-card" id="upload-zone">
-            <input
-                type="file"
-                id="foto"
-                name="foto"
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-            >
-            <div class="camera-empty" id="upload-placeholder">
-                <span class="camera-icon-circle" aria-hidden="true">
-                    <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M12 5v14M5 12h14"/>
-                    </svg>
-                </span>
-                <div>
-                    <strong>{{ t.cam_cta }}</strong>
-                    <span>{{ t.cam_formats }}</span>
+                    <div class="location-select-wrap">
+                        <select id="select-lokasi" class="form-select" aria-label="{{ t.loc_group_aria }}">
+                            <option value="">{{ t.ph_select_loc }}</option>
+                            <optgroup label="{{ t.loc_group_uluwatu }}">
+                                {% for key in ('uluwatu_pura', 'uluwatu_parkir') %}
+                                    {% if key in preset_simulasi %}
+                                        {% set item = preset_simulasi[key] %}
+                                        <option
+                                            value="{{ key }}"
+                                            data-lat="{{ item.lat }}"
+                                            data-lng="{{ item.lng }}"
+                                            data-label="{{ opt_label(item.label) }}"
+                                        >{{ opt_label(item.label) }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </optgroup>
+                            <optgroup label="{{ t.loc_group_sangeh }}">
+                                {% for key in ('sangeh_pura', 'sangeh_gerbang') %}
+                                    {% if key in preset_simulasi %}
+                                        {% set item = preset_simulasi[key] %}
+                                        <option
+                                            value="{{ key }}"
+                                            data-lat="{{ item.lat }}"
+                                            data-lng="{{ item.lng }}"
+                                            data-label="{{ opt_label(item.label) }}"
+                                        >{{ opt_label(item.label) }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </optgroup>
+                            {% if 'luar_area' in preset_simulasi %}
+                                {% set item = preset_simulasi['luar_area'] %}
+                                <optgroup label="{{ t.loc_group_outside }}">
+                                    <option
+                                        value="luar_area"
+                                        data-lat="{{ item.lat }}"
+                                        data-lng="{{ item.lng }}"
+                                        data-label="{{ opt_label(item.label) }}"
+                                    >{{ opt_label(item.label) }}</option>
+                                </optgroup>
+                            {% endif %}
+                        </select>
+                    </div>
                 </div>
             </div>
-            <div class="camera-preview" id="upload-preview" hidden>
-                <img id="preview-img" alt="{{ t.lightbox_alt }}">
-                <button type="button" id="btn-hapus-foto" class="btn-remove-photo">{{ t.btn_remove_photo }}</button>
-            </div>
-        </label>
-    </section>
 
-    <div class="cta-wrap">
-        <button type="submit" id="btn-kirim" class="btn-black-pill" disabled>
-            {{ t.cta_pick_loc }}
-        </button>
+            <div class="map-viewport">
+                <svg class="map-svg-fallback" viewBox="0 0 400 280" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                    <rect width="400" height="280" fill="#F2F3F6"/>
+                    <path d="M-20 55 Q 90 75, 195 45 T 420 70" stroke="#FFFFFF" stroke-width="10" fill="none"/>
+                    <path d="M-10 170 Q 120 140, 230 185 T 420 150" stroke="#FFFFFF" stroke-width="12" fill="none"/>
+                    <path d="M90 -10 Q 115 120, 80 290" stroke="#FFFFFF" stroke-width="8" fill="none"/>
+                    <path d="M275 -10 Q 255 135, 300 290" stroke="#FFFFFF" stroke-width="9" fill="none"/>
+                </svg>
+
+                <div id="live-map" class="leaflet-canvas" aria-label="Peta lokasi dan posisi pawang"></div>
+                <div class="scan-ring" id="scan-ring" aria-hidden="true"></div>
+
+                <div class="map-fab-stack">
+                    <a href="#bagian-form" class="fab-circle mobile-only-fab" aria-label="{{ t.btn_to_form_aria }}" title="{{ t.btn_to_form_aria }}">
+                        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 5v14M5 12l7 7 7-7"/>
+                        </svg>
+                    </a>
+                </div>
+            </div>
+
+            <div class="dispatch-panel" id="status-lokasi" aria-live="polite">
+                <div class="dispatch-idle">
+                    <strong>{{ t.dispatch_idle_title }}</strong>
+                    <p>{{ t.dispatch_idle_desc }}</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Kolom Kanan: Formulir Laporan Ringkas -->
+        <section class="panel-card form-panel" aria-labelledby="step2-heading">
+            <div class="step-head">
+                <div>
+                    <h2 id="step2-heading">{{ t.step2_title }}</h2>
+                    <p class="step-sub">{{ t.step2_sub }}</p>
+                </div>
+            </div>
+
+            <form action="{{ url_for('kirim_laporan') }}" method="POST" enctype="multipart/form-data" id="bagian-form" class="proper-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="lat" id="input-lat" value="">
+                <input type="hidden" name="lng" id="input-lng" value="">
+
+                {# Honeypot anti-bot #}
+                <div class="hp-field" aria-hidden="true">
+                    <label for="website">Website</label>
+                    <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+                </div>
+
+                <!-- Baris 1: Barang Utama & Warna Pakaian (Wajib) -->
+                <div class="form-section">
+                    <div class="form-grid-2">
+                        <div class="field-group" id="blok-barang">
+                            <label for="select-barang" class="field-label">
+                                <span>{{ t.lbl_item_main }}</span>
+                                <span class="req-star" aria-hidden="true">*</span>
+                            </label>
+                            <select id="select-barang" name="jenis_barang" class="form-select" required>
+                                <option value="">{{ t.ph_select_item }}</option>
+                                {% for barang in barang_list %}
+                                    <option value="{{ barang }}" data-label="{{ opt_label(barang) }}">{{ opt_label(barang) }}</option>
+                                {% endfor %}
+                            </select>
+                            <p id="err-barang" class="field-error" hidden>{{ t.err_item }}</p>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="warna_baju" class="field-label">
+                                <span>{{ t.lbl_color_main }}</span>
+                                <span class="req-star" aria-hidden="true">*</span>
+                            </label>
+                            <select id="warna_baju" name="warna_baju" class="form-select" required>
+                                <option value="">{{ t.ph_select_color }}</option>
+                                {% for warna in warna_list %}
+                                    {% set slug = warna|lower|replace('-', '') %}
+                                    <option value="{{ warna }}" data-slug="{{ slug }}" data-label="{{ opt_label(warna) }}">{{ opt_label(warna) }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="wrap-barang-lainnya" class="field-group" hidden>
+                        <label for="barang_lainnya" class="mini-label">{{ t.lbl_item_other }} <span class="req-star" aria-hidden="true">*</span></label>
+                        <input
+                            type="text"
+                            id="barang_lainnya"
+                            name="barang_lainnya"
+                            maxlength="45"
+                            class="form-input"
+                            placeholder="{{ t.ph_item_other }}"
+                        >
+                    </div>
+
+                    <div id="wrap-warna-lainnya" class="field-group" hidden>
+                        <label for="warna_lainnya" class="mini-label">{{ t.lbl_color_other }} <span class="req-star" aria-hidden="true">*</span></label>
+                        <input
+                            type="text"
+                            id="warna_lainnya"
+                            name="warna_lainnya"
+                            maxlength="40"
+                            class="form-input"
+                            placeholder="{{ t.ph_color_other }}"
+                        >
+                    </div>
+
+                    <!-- Tambah Barang Lain (Opsional) -->
+                    <div class="field-group">
+                        <label for="select-barang-extra" class="mini-label is-muted">{{ t.lbl_item_extra }}</label>
+                        <select id="select-barang-extra" class="form-select is-secondary">
+                            <option value="">{{ t.ph_select_item_extra }}</option>
+                            {% for barang in barang_list %}
+                                <option value="{{ barang }}" data-label="{{ opt_label(barang) }}">{{ opt_label(barang) }}</option>
+                            {% endfor %}
+                        </select>
+                        <div id="extra-barang-tags" class="selected-tags" aria-live="polite"></div>
+                    </div>
+                </div>
+
+                <hr class="soft-divider">
+
+                <!-- Baris 2: Detail Pakaian & Patokan (Opsional) -->
+                <div class="form-section">
+                    <div class="section-head-row">
+                        <h3>{{ t.sec_trait_title }}</h3>
+                        <span class="section-opt-note">({{ t.optional_badge|lower }})</span>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field-group">
+                            <label for="select-jenis-pakaian" class="mini-label">{{ t.lbl_outfit_type }}</label>
+                            <select id="select-jenis-pakaian" name="ciri_pakaian" class="form-select">
+                                <option value="">{{ t.ph_select_outfit_type }}</option>
+                                {% for ciri in ('Kaos', 'Kemeja', 'Dress', 'Jaket / Hoodie', 'Celana Pendek', 'Kain Kamen / Sarung') %}
+                                    {% if ciri in ciri_pakaian_opsi %}
+                                        <option value="{{ ciri }}" data-label="{{ opt_label(ciri) }}">{{ opt_label(ciri) }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="select-aksesori-pakaian" class="mini-label">{{ t.lbl_outfit_acc }}</label>
+                            <select id="select-aksesori-pakaian" name="ciri_pakaian" class="form-select">
+                                <option value="">{{ t.ph_select_outfit_acc }}</option>
+                                {% for ciri in ('Pakai Topi', 'Bawa Ransel', 'Motif Bunga / Corak') %}
+                                    {% if ciri in ciri_pakaian_opsi %}
+                                        <option value="{{ ciri }}" data-label="{{ opt_label(ciri) }}">{{ opt_label(ciri) }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="field-group">
+                            <label for="ciri_pakaian_detail" class="mini-label is-muted">{{ t.lbl_outfit_note }}</label>
+                            <input
+                                type="text"
+                                id="ciri_pakaian_detail"
+                                name="ciri_pakaian_detail"
+                                maxlength="80"
+                                class="form-input"
+                                placeholder="{{ t.ph_trait_detail }}"
+                            >
+                        </div>
+
+                        <div class="field-group">
+                            <div class="label-with-count">
+                                <label for="catatan" class="mini-label is-muted">{{ t.lbl_landmark }}</label>
+                                <span id="catatan-count" class="char-counter">0/120</span>
+                            </div>
+                            <input
+                                type="text"
+                                id="catatan"
+                                name="catatan"
+                                maxlength="120"
+                                class="form-input"
+                                placeholder="{{ t.ph_landmark }}"
+                            >
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="soft-divider">
+
+                <!-- Baris 3: Foto Situasi Ringkas (Opsional) -->
+                <div class="form-section photo-upload-block">
+                    <div class="section-head-row">
+                        <h3>{{ t.sec_note_title }}</h3>
+                        <span class="section-opt-note">({{ t.optional_badge|lower }})</span>
+                    </div>
+
+                    <p class="photo-hint-inline">{{ t.photo_note_html|safe }}</p>
+
+                    <label for="foto" class="camera-card" id="upload-zone">
+                        <input
+                            type="file"
+                            id="foto"
+                            name="foto"
+                            accept="image/jpeg,image/png,image/webp"
+                            capture="environment"
+                        >
+                        <div class="camera-empty" id="upload-placeholder">
+                            <span class="camera-icon-circle" aria-hidden="true">
+                                <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                    <path d="M12 5v14M5 12h14"/>
+                                </svg>
+                            </span>
+                            <div>
+                                <strong>{{ t.cam_cta }}</strong>
+                                <span>{{ t.cam_formats }}</span>
+                            </div>
+                        </div>
+                        <div class="camera-preview" id="upload-preview" hidden>
+                            <img id="preview-img" alt="{{ t.lightbox_alt }}">
+                            <button type="button" id="btn-hapus-foto" class="btn-remove-photo">{{ t.btn_remove_photo }}</button>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="cta-wrap">
+                    <button type="submit" id="btn-kirim" class="btn-primary-pill" disabled>
+                        {{ t.cta_pick_loc }}
+                    </button>
+                    <p id="cta-loc-hint" class="cta-helper">{{ t.cta_hint_loc }}</p>
+                </div>
+            </form>
+        </section>
     </div>
-</form>
+</div>
 
 <dialog id="confirm-submit-dialog" class="app-modal" aria-labelledby="submit-modal-title">
     <div class="modal-card">
@@ -293,7 +358,7 @@
         </div>
 
         <div class="modal-actions">
-            <button type="button" id="btn-confirm-send" class="btn-black-pill">{{ t.modal_send_yes }}</button>
+            <button type="button" id="btn-confirm-send" class="btn-primary-pill">{{ t.modal_send_yes }}</button>
             <button type="button" id="btn-cancel-send" class="btn-outline-pill">{{ t.modal_send_no }}</button>
         </div>
     </div>
@@ -307,26 +372,23 @@
     const inputLat = document.getElementById("input-lat");
     const inputLng = document.getElementById("input-lng");
     const statusBox = document.getElementById("status-lokasi");
-    const heroAreaText = document.getElementById("hero-area-text");
     const mapTopTag = document.getElementById("map-top-tag");
     const scanRing = document.getElementById("scan-ring");
     const btnKirim = document.getElementById("btn-kirim");
-
-    const wf1 = document.getElementById("wf-1");
-    const wf2 = document.getElementById("wf-2");
-    const wf3 = document.getElementById("wf-3");
+    const ctaLocHint = document.getElementById("cta-loc-hint");
 
     const btnGps = document.getElementById("btn-gps");
-    const btnGpsFab = document.getElementById("btn-gps-fab");
-    const tombolSimulasi = document.querySelectorAll(".pill-rail button[data-lat]");
+    const selectLokasi = document.getElementById("select-lokasi");
 
     // ==========================================
     // 1. INISIALISASI PETA INTERAKTIF LEAFLET
     // ==========================================
     let map = null;
     let userLayer = null;
+    let routeLayer = null;
     let pawangLayer = null;
     let animTimers = [];
+    let routeGen = 0;
 
     if (typeof L !== "undefined") {
         map = L.map("live-map", {
@@ -335,6 +397,7 @@
             scrollWheelZoom: false
         }).setView([-8.66, 115.15], 11);
         map.attributionControl.setPrefix(false);
+        L.control.zoom({ position: "bottomright" }).addTo(map);
 
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19,
@@ -342,7 +405,9 @@
         }).addTo(map);
 
         userLayer = L.layerGroup().addTo(map);
+        routeLayer = L.layerGroup().addTo(map);
         pawangLayer = L.layerGroup().addTo(map);
+        setTimeout(() => map && map.invalidateSize(), 250);
     }
 
     function clearTimers() {
@@ -350,16 +415,7 @@
         animTimers = [];
     }
 
-    function setWorkflowState(step1, step2, step3) {
-        [
-            [wf1, step1],
-            [wf2, step2],
-            [wf3, step3]
-        ].forEach(([el, state]) => {
-            el.classList.remove("is-active", "is-done", "is-err");
-            if (state) el.classList.add(state);
-        });
-    }
+    function setWorkflowState() {}
 
     function triggerScanRing() {
         scanRing.classList.remove("is-scanning");
@@ -367,82 +423,648 @@
         scanRing.classList.add("is-scanning");
     }
 
+    function setCtaEnabled(enabled, label) {
+        btnKirim.disabled = !enabled;
+        btnKirim.textContent = label;
+        if (ctaLocHint) {
+            ctaLocHint.hidden = enabled;
+        }
+    }
+
+    function hitungMenitJalan(jarakMeter, bufferMenit = 0, sudahRute = false) {
+        const faktor = sudahRute ? 1.0 : 1.25;
+        const efektif = Math.max(0, Number(jarakMeter) || 0) * faktor;
+        const menit = Math.max(1, Math.ceil(efektif / (1.35 * 60)));
+        return menit + Math.max(0, bufferMenit);
+    }
+
+    function jarakMeterDuaTitik(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const rLat1 = (lat1 * Math.PI) / 180;
+        const rLat2 = (lat2 * Math.PI) / 180;
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLng = ((lng2 - lng1) * Math.PI) / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLng / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function buatJalurHalus(fromLat, fromLng, toLat, toLng) {
+        const dLat = toLat - fromLat;
+        const dLng = toLng - fromLng;
+        const len = Math.hypot(dLat, dLng);
+        if (len < 0.00015) {
+            return [[fromLat, fromLng], [toLat, toLng]];
+        }
+        const perpLat = -dLng / len;
+        const perpLng = dLat / len;
+        const arc = Math.min(len * 0.14, 0.00035);
+        const pts = [];
+        const steps = 10;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const bend = Math.sin(t * Math.PI) * arc;
+            pts.push([fromLat + dLat * t + perpLat * bend, fromLng + dLng * t + perpLng * bend]);
+        }
+        return pts;
+    }
+
+    async function ambilRuteJalanKaki(fromLat, fromLng, toLat, toLng, haversineDist) {
+        const fallback = {
+            coords: buatJalurHalus(fromLat, fromLng, toLat, toLng),
+            connectors: [],
+            distance: Math.round(haversineDist),
+            isRealRoute: false
+        };
+        if (haversineDist < 40) {
+            return fallback;
+        }
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        try {
+            const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
+            const resp = await fetch(url, { signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (!resp.ok) return fallback;
+            const json = await resp.json();
+            const route = json && json.routes && json.routes[0];
+            const rawCoords = route && route.geometry && route.geometry.coordinates;
+            const routeDist = Number(route && route.distance);
+            if (
+                !Array.isArray(rawCoords) ||
+                rawCoords.length < 2 ||
+                !Number.isFinite(routeDist) ||
+                routeDist < haversineDist * 0.75 ||
+                routeDist > Math.max(haversineDist * 3.5, 450)
+            ) {
+                return fallback;
+            }
+            const coords = rawCoords.map(([lng, lat]) => [lat, lng]);
+            const connectors = [];
+            const dStart = jarakMeterDuaTitik(fromLat, fromLng, coords[0][0], coords[0][1]);
+            if (dStart > 10) {
+                connectors.push([[fromLat, fromLng], coords[0]]);
+            } else {
+                coords[0] = [fromLat, fromLng];
+            }
+            const lastIdx = coords.length - 1;
+            const dEnd = jarakMeterDuaTitik(toLat, toLng, coords[lastIdx][0], coords[lastIdx][1]);
+            if (dEnd > 10) {
+                connectors.push([coords[lastIdx], [toLat, toLng]]);
+            } else {
+                coords[lastIdx] = [toLat, toLng];
+            }
+            return {
+                coords,
+                connectors,
+                distance: Math.round(routeDist),
+                isRealRoute: true
+            };
+        } catch (err) {
+            clearTimeout(timeoutId);
+            return fallback;
+        }
+    }
+
+    function animasiGarisMasuk(poly, durasiMs = 650) {
+        if (!poly || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const path = poly.getElement && poly.getElement();
+        if (!path || typeof path.getTotalLength !== "function") return;
+        const totalLen = path.getTotalLength();
+        if (!totalLen || !Number.isFinite(totalLen)) return;
+        path.style.strokeDasharray = `${totalLen} ${totalLen}`;
+        path.style.strokeDashoffset = `${totalLen}`;
+        const start = performance.now();
+        const step = (now) => {
+            const raw = Math.min(1, (now - start) / durasiMs);
+            const eased = 1 - Math.pow(1 - raw, 3);
+            path.style.strokeDashoffset = `${totalLen * (1 - eased)}`;
+            if (raw < 1) {
+                requestAnimationFrame(step);
+            } else {
+                path.style.strokeDasharray = "";
+                path.style.strokeDashoffset = "";
+            }
+        };
+        requestAnimationFrame(step);
+    }
+
+    function gambarRuteBiru(layer, coords, opts = {}) {
+        if (!layer || !Array.isArray(coords) || coords.length < 2) return;
+        if (opts.faded) {
+            L.polyline(coords, {
+                color: "#93c5fd",
+                weight: 5,
+                opacity: 0.65,
+                lineCap: "round",
+                lineJoin: "round"
+            }).addTo(layer);
+            return;
+        }
+        if (Array.isArray(opts.connectors)) {
+            opts.connectors.forEach((seg) => {
+                L.polyline(seg, {
+                    color: "#2563eb",
+                    weight: 2.5,
+                    dashArray: "4 6",
+                    opacity: 0.75,
+                    lineCap: "round"
+                }).addTo(layer);
+            });
+        }
+        const casing = L.polyline(coords, {
+            color: "#ffffff",
+            weight: 9,
+            opacity: 0.92,
+            lineCap: "round",
+            lineJoin: "round"
+        }).addTo(layer);
+        const core = L.polyline(coords, {
+            color: "#2563eb",
+            weight: 5,
+            opacity: 0.96,
+            lineCap: "round",
+            lineJoin: "round"
+        }).addTo(layer);
+        if (opts.drawIn) {
+            animasiGarisMasuk(casing, 650);
+            animasiGarisMasuk(core, 650);
+        }
+        if (opts.animated) {
+            L.polyline(coords, {
+                className: "route-flow-line",
+                color: "#93c5fd",
+                weight: 3,
+                dashArray: "8 14",
+                opacity: 0.9,
+                lineCap: "round"
+            }).addTo(layer);
+        }
+    }
+
     // ==========================================
-    // 2. MULTI-PILIH BARANG & INPUT CUSTOM "LAINNYA"
+    // 2. CUSTOM DROPDOWN + BARANG, WARNA, & CIRI
     // ==========================================
-    const barangChecks = document.querySelectorAll('input[name="jenis_barang"]');
+    const customSelectMap = new WeakMap();
+
+    function closeAllCustomSelects(exceptWrap) {
+        document.querySelectorAll(".cselect.is-open").forEach((wrap) => {
+            if (wrap === exceptWrap) return;
+            wrap.classList.remove("is-open", "open-up");
+            const trig = wrap.querySelector(".cselect-trigger");
+            const menu = wrap.querySelector(".cselect-menu");
+            if (trig) trig.setAttribute("aria-expanded", "false");
+            if (menu) menu.setAttribute("aria-hidden", "true");
+        });
+    }
+
+    function refreshCustomSelect(select) {
+        const ref = customSelectMap.get(select);
+        if (!ref) return;
+        const { wrap, triggerMain, valueEl, menu } = ref;
+        const selectedOpt = select.options[select.selectedIndex];
+        const hasVal = Boolean(select.value);
+
+        wrap.classList.toggle("is-placeholder", !hasVal);
+        if (hasVal) {
+            wrap.classList.remove("has-error");
+        }
+
+        const existingDot = triggerMain.querySelector(".color-dot");
+        if (existingDot) existingDot.remove();
+
+        if (select.id === "warna_baju" && hasVal && selectedOpt && selectedOpt.dataset.slug) {
+            const dot = document.createElement("i");
+            dot.className = `color-dot dot-${selectedOpt.dataset.slug}`;
+            dot.setAttribute("aria-hidden", "true");
+            triggerMain.insertBefore(dot, valueEl);
+        }
+
+        valueEl.textContent = selectedOpt ? selectedOpt.textContent : "";
+
+        menu.querySelectorAll(".cselect-option").forEach((btn) => {
+            const isSel = btn.dataset.value === select.value;
+            btn.classList.toggle("is-selected", isSel);
+            btn.setAttribute("aria-selected", String(isSel));
+        });
+    }
+
+    function buildCustomSelectMenu(select, menu, wrap, trigger) {
+        menu.innerHTML = "";
+        const skipEmptyOption = select.required || select.id === "select-lokasi" || select.id === "select-barang-extra";
+
+        const appendOptionBtn = (opt) => {
+            if (skipEmptyOption && !opt.value) return;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "cselect-option";
+            btn.setAttribute("role", "option");
+            btn.dataset.value = opt.value;
+            btn.setAttribute("aria-selected", String(opt.value === select.value));
+            if (opt.value === select.value) btn.classList.add("is-selected");
+
+            const lblWrap = document.createElement("span");
+            lblWrap.className = "cselect-option-label";
+
+            if (opt.dataset.slug) {
+                const dot = document.createElement("i");
+                dot.className = `color-dot dot-${opt.dataset.slug}`;
+                dot.setAttribute("aria-hidden", "true");
+                lblWrap.appendChild(dot);
+            }
+
+            const txt = document.createElement("span");
+            txt.textContent = opt.textContent;
+            lblWrap.appendChild(txt);
+
+            const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            check.setAttribute("viewBox", "0 0 24 24");
+            check.setAttribute("fill", "none");
+            check.setAttribute("stroke", "currentColor");
+            check.setAttribute("stroke-width", "2.4");
+            check.setAttribute("stroke-linecap", "round");
+            check.setAttribute("stroke-linejoin", "round");
+            check.setAttribute("aria-hidden", "true");
+            check.classList.add("cselect-check");
+            const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+            poly.setAttribute("points", "20 6 9 17 4 12");
+            check.appendChild(poly);
+
+            btn.appendChild(lblWrap);
+            btn.appendChild(check);
+
+            btn.addEventListener("click", () => {
+                const prev = select.value;
+                select.value = opt.value;
+                refreshCustomSelect(select);
+                closeAllCustomSelects(null);
+                trigger.focus();
+                if (prev !== select.value || select.id === "select-barang-extra") {
+                    select.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            });
+
+            menu.appendChild(btn);
+        };
+
+        Array.from(select.children).forEach((child) => {
+            if (child.tagName === "OPTGROUP") {
+                const grp = document.createElement("div");
+                grp.className = "cselect-group-label";
+                grp.textContent = child.label;
+                menu.appendChild(grp);
+                Array.from(child.children).forEach((opt) => {
+                    if (opt.tagName === "OPTION") appendOptionBtn(opt);
+                });
+            } else if (child.tagName === "OPTION") {
+                appendOptionBtn(child);
+            }
+        });
+    }
+
+    function initCustomSelects() {
+        document.querySelectorAll("select.form-select").forEach((select) => {
+            if (customSelectMap.has(select)) return;
+
+            const wrap = document.createElement("div");
+            wrap.className = "cselect";
+            if (select.classList.contains("is-secondary")) {
+                wrap.classList.add("is-secondary");
+            }
+
+            select.parentNode.insertBefore(wrap, select);
+            wrap.appendChild(select);
+            select.classList.add("cselect-native");
+            select.setAttribute("tabindex", "-1");
+            select.setAttribute("aria-hidden", "true");
+
+            const trigger = document.createElement("button");
+            trigger.type = "button";
+            trigger.className = "cselect-trigger";
+            trigger.setAttribute("aria-haspopup", "listbox");
+            trigger.setAttribute("aria-expanded", "false");
+            if (select.getAttribute("aria-label")) {
+                trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+            }
+
+            const triggerMain = document.createElement("span");
+            triggerMain.className = "cselect-trigger-main";
+
+            const valueEl = document.createElement("span");
+            valueEl.className = "cselect-value";
+            triggerMain.appendChild(valueEl);
+
+            const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            chev.setAttribute("viewBox", "0 0 24 24");
+            chev.setAttribute("fill", "none");
+            chev.setAttribute("stroke", "currentColor");
+            chev.setAttribute("stroke-width", "2");
+            chev.setAttribute("stroke-linecap", "round");
+            chev.setAttribute("stroke-linejoin", "round");
+            chev.setAttribute("aria-hidden", "true");
+            chev.classList.add("cselect-chevron");
+            const chevPoly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+            chevPoly.setAttribute("points", "6 9 12 15 18 9");
+            chev.appendChild(chevPoly);
+
+            trigger.appendChild(triggerMain);
+            trigger.appendChild(chev);
+
+            const menu = document.createElement("div");
+            menu.className = "cselect-menu";
+            menu.setAttribute("role", "listbox");
+            menu.setAttribute("aria-hidden", "true");
+
+            wrap.appendChild(trigger);
+            wrap.appendChild(menu);
+
+            customSelectMap.set(select, { wrap, trigger, triggerMain, valueEl, menu });
+            buildCustomSelectMenu(select, menu, wrap, trigger);
+            refreshCustomSelect(select);
+
+            const openMenu = () => {
+                closeAllCustomSelects(wrap);
+                const rect = trigger.getBoundingClientRect();
+                const spaceBelow = window.innerHeight - rect.bottom;
+                const spaceAbove = rect.top;
+                wrap.classList.toggle("open-up", spaceBelow < 240 && spaceAbove > spaceBelow);
+                wrap.classList.add("is-open");
+                trigger.setAttribute("aria-expanded", "true");
+                menu.setAttribute("aria-hidden", "false");
+                const activeOpt = menu.querySelector(".cselect-option.is-selected") || menu.querySelector(".cselect-option");
+                menu.querySelectorAll(".cselect-option.is-focused").forEach((el) => el.classList.remove("is-focused"));
+                if (activeOpt) {
+                    activeOpt.classList.add("is-focused");
+                    activeOpt.scrollIntoView({ block: "nearest" });
+                }
+            };
+
+            trigger.addEventListener("click", () => {
+                if (wrap.classList.contains("is-open")) {
+                    closeAllCustomSelects(null);
+                } else {
+                    openMenu();
+                }
+            });
+
+            trigger.addEventListener("keydown", (e) => {
+                const opts = Array.from(menu.querySelectorAll(".cselect-option"));
+                if (!opts.length) return;
+
+                if (e.key === "Escape") {
+                    if (wrap.classList.contains("is-open")) {
+                        e.preventDefault();
+                        closeAllCustomSelects(null);
+                    }
+                    return;
+                }
+
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    if (!wrap.classList.contains("is-open")) {
+                        openMenu();
+                        return;
+                    }
+                    const currIdx = opts.findIndex((o) => o.classList.contains("is-focused"));
+                    const delta = e.key === "ArrowDown" ? 1 : -1;
+                    const nextIdx = currIdx === -1 ? 0 : (currIdx + delta + opts.length) % opts.length;
+                    opts.forEach((o) => o.classList.remove("is-focused"));
+                    opts[nextIdx].classList.add("is-focused");
+                    opts[nextIdx].scrollIntoView({ block: "nearest" });
+                    return;
+                }
+
+                if ((e.key === "Enter" || e.key === " ") && wrap.classList.contains("is-open")) {
+                    e.preventDefault();
+                    const focused = menu.querySelector(".cselect-option.is-focused");
+                    if (focused) focused.click();
+                }
+            });
+
+            select.addEventListener("change", () => refreshCustomSelect(select));
+        });
+
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest(".cselect")) {
+                closeAllCustomSelects(null);
+            }
+        });
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                closeAllCustomSelects(null);
+            }
+        });
+    }
+
+    const selectBarang = document.getElementById("select-barang");
+    const selectBarangExtra = document.getElementById("select-barang-extra");
+    const extraBarangTags = document.getElementById("extra-barang-tags");
     const wrapBarangLainnya = document.getElementById("wrap-barang-lainnya");
     const inputBarangLainnya = document.getElementById("barang_lainnya");
     const errBarang = document.getElementById("err-barang");
     const blokBarang = document.getElementById("blok-barang");
+
+    const selectWarna = document.getElementById("warna_baju");
+    const wrapWarnaLainnya = document.getElementById("wrap-warna-lainnya");
+    const inputWarnaLainnya = document.getElementById("warna_lainnya");
+
+    const selectJenisPakaian = document.getElementById("select-jenis-pakaian");
+    const selectAksesoriPakaian = document.getElementById("select-aksesori-pakaian");
+    const inputCiriDetail = document.getElementById("ciri_pakaian_detail");
+    const inputCatatan = document.getElementById("catatan");
+    const catatanCount = document.getElementById("catatan-count");
+
     const formLapor = document.getElementById("bagian-form");
     const confirmSubmitDlg = document.getElementById("confirm-submit-dialog");
     const btnConfirmSend = document.getElementById("btn-confirm-send");
     const btnCancelSend = document.getElementById("btn-cancel-send");
+
     let infoAreaTerakhir = "";
     let infoPawangTerakhir = "";
 
+    function ambilDaftarBarang() {
+        const items = [];
+        const seen = new Set();
+
+        if (selectBarang.value) {
+            const opt = selectBarang.options[selectBarang.selectedIndex];
+            seen.add(selectBarang.value);
+            items.push({
+                value: selectBarang.value,
+                label: (opt && opt.dataset.label) || selectBarang.value
+            });
+        }
+
+        extraBarangTags.querySelectorAll(".item-tag").forEach((tag) => {
+            const val = tag.dataset.value;
+            const lbl = tag.dataset.label || val;
+            if (val && !seen.has(val)) {
+                seen.add(val);
+                items.push({ value: val, label: lbl });
+            }
+        });
+
+        return items;
+    }
+
     function syncBarangState() {
-        const anyChecked = Array.from(barangChecks).some((cb) => cb.checked);
-        const lainnyaCb = Array.from(barangChecks).find((cb) => cb.value === "Lainnya");
-        const isOther = Boolean(lainnyaCb && lainnyaCb.checked);
+        const items = ambilDaftarBarang();
+        const isOther = items.some((item) => item.value === "Lainnya");
         wrapBarangLainnya.hidden = !isOther;
         inputBarangLainnya.required = isOther;
         if (!isOther) {
             inputBarangLainnya.value = "";
         }
-        if (anyChecked) {
+        if (items.length > 0) {
             errBarang.hidden = true;
         }
     }
 
-    barangChecks.forEach((cb) => {
-        cb.addEventListener("change", () => {
+    function tambahExtraBarangTag(value, label) {
+        if (!value) return;
+        const sudahAda = ambilDaftarBarang().some((item) => item.value === value);
+        if (sudahAda) return;
+
+        const chip = document.createElement("span");
+        chip.className = "item-tag";
+        chip.dataset.value = value;
+        chip.dataset.label = label || value;
+
+        const text = document.createElement("span");
+        text.textContent = label || value;
+
+        const hiddenInput = document.createElement("input");
+        hiddenInput.type = "hidden";
+        hiddenInput.name = "jenis_barang";
+        hiddenInput.value = value;
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "tag-remove";
+        removeBtn.setAttribute("aria-label", `${TXT.btn_close} ${label || value}`);
+        removeBtn.textContent = "×";
+        removeBtn.addEventListener("click", () => {
+            chip.remove();
             syncBarangState();
-            if (cb.value === "Lainnya" && cb.checked) {
-                inputBarangLainnya.focus();
-            }
         });
+
+        chip.appendChild(text);
+        chip.appendChild(hiddenInput);
+        chip.appendChild(removeBtn);
+        extraBarangTags.appendChild(chip);
+        syncBarangState();
+    }
+
+    selectBarang.addEventListener("change", () => {
+        const val = selectBarang.value;
+        if (val) {
+            const dup = extraBarangTags.querySelector(`.item-tag[data-value="${CSS.escape(val)}"]`);
+            if (dup) dup.remove();
+        }
+        syncBarangState();
+        if (val === "Lainnya") {
+            inputBarangLainnya.focus();
+        }
     });
 
-    function kumpulkanRingkasan() {
-        const barangList = Array.from(barangChecks)
-            .filter((cb) => cb.checked)
-            .map((cb) => {
-                const lbl = cb.dataset.label || cb.value;
-                return cb.value === "Lainnya" && inputBarangLainnya.value.trim()
-                    ? `${lbl} (${inputBarangLainnya.value.trim()})`
-                    : lbl;
-            });
-        const warnaChecked = document.querySelector('input[name="warna_baju"]:checked');
-        const warnaLain = document.getElementById("warna_lainnya").value.trim();
-        let warnaText = warnaChecked ? (warnaChecked.dataset.label || warnaChecked.value) : "-";
-        if (warnaChecked && warnaChecked.value === "Lainnya" && warnaLain) {
-            warnaText = `${warnaText} (${warnaLain})`;
+    selectBarangExtra.addEventListener("change", () => {
+        const opt = selectBarangExtra.options[selectBarangExtra.selectedIndex];
+        const val = selectBarangExtra.value;
+        if (!val) return;
+        const lbl = (opt && opt.dataset.label) || val;
+        if (!selectBarang.value) {
+            selectBarang.value = val;
+            refreshCustomSelect(selectBarang);
+            syncBarangState();
+        } else {
+            tambahExtraBarangTag(val, lbl);
         }
-        const ciriList = Array.from(document.querySelectorAll('input[name="ciri_pakaian"]:checked')).map(
-            (cb) => cb.dataset.label || cb.value
-        );
-        const ciriDetail = document.getElementById("ciri_pakaian_detail").value.trim();
-        if (ciriDetail) ciriList.push(ciriDetail);
+        selectBarangExtra.value = "";
+        refreshCustomSelect(selectBarangExtra);
+        if (val === "Lainnya") {
+            inputBarangLainnya.focus();
+        }
+    });
 
-        const catatan = document.getElementById("catatan").value.trim();
+    selectWarna.addEventListener("change", () => {
+        const isOther = selectWarna.value === "Lainnya";
+        wrapWarnaLainnya.hidden = !isOther;
+        inputWarnaLainnya.required = isOther;
+        if (isOther) {
+            inputWarnaLainnya.focus();
+        } else {
+            inputWarnaLainnya.value = "";
+        }
+    });
+
+    if (inputCatatan && catatanCount) {
+        const updateCount = () => {
+            catatanCount.textContent = `${inputCatatan.value.length}/120`;
+        };
+        inputCatatan.addEventListener("input", updateCount);
+        updateCount();
+    }
+
+    function kumpulkanRingkasan() {
+        const barangItems = ambilDaftarBarang().map((item) => {
+            return item.value === "Lainnya" && inputBarangLainnya.value.trim()
+                ? `${item.label} (${inputBarangLainnya.value.trim()})`
+                : item.label;
+        });
+
+        const warnaOpt = selectWarna.options[selectWarna.selectedIndex];
+        let warnaText = selectWarna.value ? ((warnaOpt && warnaOpt.dataset.label) || selectWarna.value) : "-";
+        if (selectWarna.value === "Lainnya" && inputWarnaLainnya.value.trim()) {
+            warnaText = `${warnaText} (${inputWarnaLainnya.value.trim()})`;
+        }
+
+        const ciriList = [];
+        [selectJenisPakaian, selectAksesoriPakaian].forEach((sel) => {
+            if (sel && sel.value) {
+                const opt = sel.options[sel.selectedIndex];
+                ciriList.push((opt && opt.dataset.label) || sel.value);
+            }
+        });
+        if (inputCiriDetail.value.trim()) {
+            ciriList.push(inputCiriDetail.value.trim());
+        }
+
+        const catatan = inputCatatan.value.trim();
         const adaFoto = document.getElementById("foto").files && document.getElementById("foto").files.length > 0;
 
         document.getElementById("sum-lokasi").textContent = infoPawangTerakhir
             ? `${infoAreaTerakhir} (${infoPawangTerakhir})`
             : (infoAreaTerakhir || "-");
-        document.getElementById("sum-barang").textContent = barangList.join(", ") || "-";
+        document.getElementById("sum-barang").textContent = barangItems.join(", ") || "-";
         document.getElementById("sum-pakaian").textContent = ciriList.length ? `${warnaText} · ${ciriList.join(", ")}` : warnaText;
         document.getElementById("sum-tambahan").textContent = `${catatan || TXT.sum_no_landmark} · ${adaFoto ? TXT.sum_has_photo : TXT.sum_no_photo}`;
     }
 
     formLapor.addEventListener("submit", (e) => {
-        const anyChecked = Array.from(barangChecks).some((cb) => cb.checked);
-        if (!anyChecked) {
+        const items = ambilDaftarBarang();
+        if (items.length === 0) {
             e.preventDefault();
             errBarang.hidden = false;
+            const refBarang = customSelectMap.get(selectBarang);
+            if (refBarang) {
+                refBarang.wrap.classList.add("has-error");
+                refBarang.trigger.focus();
+            } else {
+                selectBarang.focus();
+            }
             blokBarang.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+        }
+        if (!selectWarna.value) {
+            e.preventDefault();
+            const refWarna = customSelectMap.get(selectWarna);
+            if (refWarna) {
+                refWarna.wrap.classList.add("has-error");
+                refWarna.wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+                refWarna.trigger.click();
+            } else {
+                selectWarna.reportValidity();
+            }
             return;
         }
         if (formLapor.dataset.confirmed === "1") {
@@ -473,26 +1095,6 @@
             if (e.target === confirmSubmitDlg) confirmSubmitDlg.close();
         });
     }
-
-    function bindOtherRadio(radioName, wrapId, inputId) {
-        const radios = document.querySelectorAll(`input[name="${radioName}"]`);
-        const wrap = document.getElementById(wrapId);
-        const input = document.getElementById(inputId);
-        radios.forEach((radio) => {
-            radio.addEventListener("change", () => {
-                const isOther = radio.value === "Lainnya" && radio.checked;
-                wrap.hidden = !isOther;
-                input.required = isOther;
-                if (isOther) {
-                    input.focus();
-                } else {
-                    input.value = "";
-                }
-            });
-        });
-    }
-
-    bindOtherRadio("warna_baju", "wrap-warna-lainnya", "warna_lainnya");
 
     // ==========================================
     // 3. PRATINJAU FOTO KAMERA
@@ -527,11 +1129,6 @@
     // ==========================================
     // 4. ANIMASI WORKFLOW PETA & DETEKSI PAWANG
     // ==========================================
-    function clearActivePills() {
-        btnGps.classList.remove("is-active");
-        tombolSimulasi.forEach((b) => b.classList.remove("is-active"));
-    }
-
     function dotIcon(kind, animate) {
         return L.divIcon({
             className: "map-dot-wrap",
@@ -559,21 +1156,26 @@
 
     async function verifikasiLokasi(lat, lng, sumberLabel) {
         clearTimers();
+        const myGen = ++routeGen;
         const numLat = Number(lat);
         const numLng = Number(lng);
         inputLat.value = numLat;
         inputLng.value = numLng;
 
         mapTopTag.textContent = TXT.map_scanning;
-        btnKirim.disabled = true;
-        btnKirim.textContent = TXT.cta_checking;
-        setWorkflowState("is-active", null, null);
+        mapTopTag.classList.remove("is-err");
+        setCtaEnabled(false, TXT.cta_checking);
         triggerScanRing();
 
-        if (map && userLayer && pawangLayer) {
+        if (map && userLayer && routeLayer && pawangLayer) {
             userLayer.clearLayers();
+            routeLayer.clearLayers();
             pawangLayer.clearLayers();
-            map.flyTo([numLat, numLng], 16, { duration: 0.55 });
+            const curCenter = map.getCenter();
+            const jumpDist = jarakMeterDuaTitik(curCenter.lat, curCenter.lng, numLat, numLng);
+            if (jumpDist > 120 || map.getZoom() < 14) {
+                map.flyTo([numLat, numLng], 16, { duration: 0.65, easeLinearity: 0.25 });
+            }
             tambahUserMarker(numLat, numLng, false);
         }
 
@@ -588,15 +1190,16 @@
             const resp = await fetch(`/api/cek-lokasi?lat=${encodeURIComponent(numLat)}&lng=${encodeURIComponent(numLng)}`, {
                 headers: { Accept: "application/json" }
             });
+            if (myGen !== routeGen) return;
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
 
             if (!data.valid) {
-                heroAreaText.textContent = TXT.hero_pill_outside;
                 mapTopTag.textContent = TXT.map_outside;
-                setWorkflowState("is-err", null, null);
+                mapTopTag.classList.add("is-err");
 
-                if (map && userLayer && pawangLayer) {
+                if (map && userLayer && routeLayer && pawangLayer) {
+                    routeLayer.clearLayers();
                     pawangLayer.clearLayers();
                     tambahUserMarker(numLat, numLng, true);
                     L.circle([numLat, numLng], {
@@ -614,32 +1217,42 @@
                         <p>${TXT.dispatch_outside_desc}</p>
                     </div>
                 `;
-                btnKirim.disabled = true;
-                btnKirim.textContent = TXT.cta_outside;
+                setCtaEnabled(false, TXT.cta_outside);
                 return;
             }
 
-            // Beat 1 selesai: Area terverifikasi
-            heroAreaText.textContent = data.area_kode === "uluwatu" ? TXT.hero_pill_uluwatu : TXT.hero_pill_sangeh;
             infoAreaTerakhir = data.area_nama;
-            infoPawangTerakhir = data.pawang_terdekat
-                ? `${data.pawang_terdekat.nama} · ${Math.round(data.pawang_terdekat.jarak_meter)} m`
-                : TXT.priority_queue;
+            if (data.pawang_terdekat) {
+                const etaAwal = data.pawang_terdekat.eta_menit || hitungMenitJalan(data.pawang_terdekat.jarak_meter, 1, false);
+                infoPawangTerakhir = `${data.pawang_terdekat.nama} · ${Math.round(data.pawang_terdekat.jarak_meter)} m · ${TXT.eta_min_short_fmt.replace("{m}", etaAwal)}`;
+            } else {
+                infoPawangTerakhir = TXT.priority_queue;
+            }
             mapTopTag.textContent = TXT.map_found_fmt.replace("{n}", data.daftar_pawang.length);
-            setWorkflowState("is-done", "is-active", null);
+            mapTopTag.classList.remove("is-err");
 
-            // Beat 2: Munculkan titik semua pawang pada peta
+            const routePromise = data.pawang_terdekat
+                ? ambilRuteJalanKaki(
+                    data.pawang_terdekat.lat,
+                    data.pawang_terdekat.lng,
+                    numLat,
+                    numLng,
+                    data.pawang_terdekat.jarak_meter
+                )
+                : Promise.resolve(null);
+
             const t1 = setTimeout(() => {
+                if (myGen !== routeGen) return;
                 if (map && pawangLayer) {
                     pawangLayer.clearLayers();
 
                     L.circle([data.area_pusat.lat, data.area_pusat.lng], {
                         radius: data.area_pusat.radius_meter,
-                        color: "#0b0b0d",
-                        weight: 1,
+                        color: "#0f766e",
+                        weight: 1.5,
                         dashArray: "4 6",
-                        fillColor: "#0b0b0d",
-                        fillOpacity: 0.03
+                        fillColor: "#0f766e",
+                        fillOpacity: 0.04
                     }).addTo(pawangLayer);
 
                     const bounds = L.latLngBounds([[numLat, numLng]]);
@@ -650,6 +1263,7 @@
                         const namaSingkat = p.nama.split(" ").slice(0, 2).join(" ");
                         const kind = p.is_terdekat ? "is-nearest" : (p.status === "sibuk" ? "is-busy" : "is-pawang");
                         const tPin = setTimeout(() => {
+                            if (myGen !== routeGen) return;
                             L.marker([p.lat, p.lng], {
                                 icon: dotIcon(kind, true),
                                 zIndexOffset: p.is_terdekat ? 400 : 200
@@ -665,45 +1279,53 @@
                         animTimers.push(tPin);
                     });
 
-                    map.fitBounds(bounds, { padding: [56, 56], maxZoom: 18 });
+                    map.flyToBounds(bounds, {
+                        padding: [48, 48],
+                        maxZoom: 18,
+                        duration: 0.85,
+                        easeLinearity: 0.25
+                    });
                 }
-
-                setWorkflowState("is-done", "is-done", "is-active");
-            }, 280);
+            }, 260);
             animTimers.push(t1);
 
-            // Beat 3: Gambar garis rute ke pawang terdekat & tampilkan daftar pawang
-            const t2 = setTimeout(() => {
-                if (map && pawangLayer && data.pawang_terdekat) {
-                    L.polyline(
-                        [
-                            [numLat, numLng],
-                            [data.pawang_terdekat.lat, data.pawang_terdekat.lng]
-                        ],
-                        {
-                            color: "#0b0b0d",
-                            weight: 2.5,
-                            dashArray: "6 6",
-                            opacity: 0.85
-                        }
-                    ).addTo(pawangLayer);
+            const t2 = setTimeout(async () => {
+                if (myGen !== routeGen) return;
+                if (map && routeLayer && data.pawang_terdekat) {
+                    routeLayer.clearLayers();
+                    const initialCoords = buatJalurHalus(
+                        data.pawang_terdekat.lat,
+                        data.pawang_terdekat.lng,
+                        numLat,
+                        numLng
+                    );
+                    gambarRuteBiru(routeLayer, initialCoords, { animated: true, drawIn: true });
                 }
 
-                setWorkflowState("is-done", "is-done", "is-done");
-
                 const listHtml = data.daftar_pawang
-                    .map((p) => {
+                    .map((p, idx) => {
                         const jarak = Math.round(p.jarak_meter);
-                        const statusBadge = p.is_terdekat
-                            ? `<span class="pawang-pill is-picked">${TXT.nearest_fmt.replace("{m}", jarak)}</span>`
-                            : `<span class="pawang-pill">${p.status === "sibuk" ? TXT.busy_label : `${jarak} m`}</span>`;
-                        return `
-                            <div class="pawang-row ${p.is_terdekat ? "is-picked" : ""}">
-                                <div>
-                                    <strong>${p.nama}</strong>
-                                    <span>${p.pos_jaga}</span>
+                        const etaP = p.eta_menit || hitungMenitJalan(jarak, 1, false);
+                        const etaStr = TXT.eta_min_short_fmt.replace("{m}", etaP);
+                        const dotClass = p.is_terdekat ? "is-nearest" : (p.status === "sibuk" ? "is-busy" : "is-ready");
+                        const rightHtml = p.status === "sibuk" && !p.is_terdekat
+                            ? `<span class="pawang-busy-txt">${TXT.busy_label}</span>`
+                            : `
+                                <div class="pawang-metric">
+                                    <span class="pawang-eta" ${p.is_terdekat ? 'id="nearest-eta-val"' : ""}>${etaStr}</span>
+                                    <span class="pawang-dist" ${p.is_terdekat ? 'id="nearest-dist-val"' : ""}>${jarak} m</span>
                                 </div>
-                                ${statusBadge}
+                            `;
+                        return `
+                            <div class="pawang-row ${p.is_terdekat ? "is-picked" : ""}" style="--row-idx: ${idx}">
+                                <div class="pawang-id">
+                                    <i class="pawang-status-dot ${dotClass}" aria-hidden="true"></i>
+                                    <div>
+                                        <strong>${p.nama}${p.is_terdekat ? ` <span class="nearest-tag">${TXT.nearest_fmt.replace(" · {m} m", "")}</span>` : ""}</strong>
+                                        <span>${p.pos_jaga}</span>
+                                    </div>
+                                </div>
+                                ${rightHtml}
                             </div>
                         `;
                     })
@@ -712,32 +1334,55 @@
                 statusBox.innerHTML = `
                     <div class="pawang-found-head">
                         <span>${data.area_nama}</span>
-                        <span class="mono-tag">${TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia)}</span>
+                        <span class="ready-meta">${TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia)}</span>
                     </div>
                     <div class="pawang-list">${listHtml}</div>
                 `;
 
-                btnKirim.disabled = false;
-                btnKirim.textContent = data.pawang_terdekat
-                    ? TXT.cta_call_fmt.replace("{name}", data.pawang_terdekat.nama)
-                    : TXT.cta_queue;
+                setCtaEnabled(
+                    true,
+                    data.pawang_terdekat
+                        ? TXT.cta_call_fmt.replace("{name}", data.pawang_terdekat.nama)
+                        : TXT.cta_queue
+                );
+
+                const routeResult = await routePromise;
+                if (myGen !== routeGen || !routeResult || !data.pawang_terdekat) return;
+                if (map && routeLayer && routeResult.isRealRoute) {
+                    routeLayer.clearLayers();
+                    gambarRuteBiru(routeLayer, routeResult.coords, {
+                        animated: true,
+                        connectors: routeResult.connectors
+                    });
+                    const etaReal = hitungMenitJalan(routeResult.distance, 1, true);
+                    const etaRealStr = TXT.eta_min_short_fmt.replace("{m}", etaReal);
+                    infoPawangTerakhir = `${data.pawang_terdekat.nama} · ${routeResult.distance} m · ${etaRealStr}`;
+                    const nearestEtaEl = document.getElementById("nearest-eta-val");
+                    const nearestDistEl = document.getElementById("nearest-dist-val");
+                    if (nearestEtaEl) nearestEtaEl.textContent = etaRealStr;
+                    if (nearestDistEl) nearestDistEl.textContent = `${routeResult.distance} m`;
+                }
             }, 640);
             animTimers.push(t2);
         } catch (err) {
-            setWorkflowState("is-err", null, null);
+            if (myGen !== routeGen) return;
             mapTopTag.textContent = TXT.map_offline;
+            mapTopTag.classList.add("is-err");
             statusBox.innerHTML = `
                 <div class="dispatch-idle is-err">
                     <strong>${TXT.dispatch_offline_title}</strong>
                     <p>${TXT.dispatch_offline_desc}</p>
                 </div>
             `;
-            btnKirim.disabled = true;
-            btnKirim.textContent = TXT.cta_offline;
+            setCtaEnabled(false, TXT.cta_offline);
         }
     }
 
     function jalankanGps() {
+        if (selectLokasi) {
+            selectLokasi.value = "";
+            refreshCustomSelect(selectLokasi);
+        }
         if (!navigator.geolocation) {
             statusBox.innerHTML = `
                 <div class="dispatch-idle is-err">
@@ -747,13 +1392,15 @@
             `;
             return;
         }
-        clearActivePills();
         btnGps.classList.add("is-active");
         mapTopTag.textContent = TXT.map_gps_ask;
+        mapTopTag.classList.remove("is-err");
         navigator.geolocation.getCurrentPosition(
             (pos) => verifikasiLokasi(pos.coords.latitude, pos.coords.longitude, TXT.btn_gps),
             () => {
+                btnGps.classList.remove("is-active");
                 mapTopTag.textContent = TXT.map_gps_denied;
+                mapTopTag.classList.add("is-err");
                 statusBox.innerHTML = `
                     <div class="dispatch-idle is-err">
                         <strong>${TXT.dispatch_denied_title}</strong>
@@ -766,14 +1413,17 @@
     }
 
     btnGps.addEventListener("click", jalankanGps);
-    btnGpsFab.addEventListener("click", jalankanGps);
 
-    tombolSimulasi.forEach((btn) => {
-        btn.addEventListener("click", () => {
-            clearActivePills();
-            btn.classList.add("is-active");
-            verifikasiLokasi(btn.dataset.lat, btn.dataset.lng, btn.dataset.label);
+    if (selectLokasi) {
+        selectLokasi.addEventListener("change", () => {
+            const opt = selectLokasi.options[selectLokasi.selectedIndex];
+            if (!opt || !selectLokasi.value) return;
+            btnGps.classList.remove("is-active");
+            verifikasiLokasi(opt.dataset.lat, opt.dataset.lng, opt.dataset.label);
         });
-    });
+    }
+
+    initCustomSelects();
+    jalankanGps();
 </script>
 {% endblock %}

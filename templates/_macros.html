@@ -1,3 +1,7 @@
+{% macro brand_logo(cls='brand-logo') %}
+<img src="{{ url_for('static', filename='logo.svg') }}" alt="" class="{{ cls }}" aria-hidden="true">
+{% endmacro %}
+
 {% macro lang_btn(t) %}
 <a
     href="{{ url_for('ganti_bahasa', kode=t.lang_next) }}"
@@ -23,4 +27,35 @@
         <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
     </svg>
 </button>
+{% endmacro %}
+
+{% macro visitor_nav(t, last_laporan_id, active_endpoint) %}
+<nav class="floating-nav" aria-label="{{ t.nav_label }}">
+    <a
+        href="{{ url_for('halaman_utama') }}"
+        class="float-nav-item {% if active_endpoint == 'halaman_utama' %}is-active{% endif %}"
+    >
+        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+        </svg>
+        <span>{{ t.nav_report }}</span>
+    </a>
+
+    <a
+        href="{{ url_for('status_laporan', laporan_id=last_laporan_id) if last_laporan_id else url_for('status_kosong') }}"
+        class="float-nav-item {% if active_endpoint in ('status_laporan', 'status_kosong') %}is-active{% endif %}"
+    >
+        <span class="nav-badge-wrap">
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
+                <circle cx="12" cy="11" r="2.5"/>
+            </svg>
+            {% if last_laporan_id %}
+                <i class="nav-live-dot" aria-hidden="true"></i>
+            {% endif %}
+        </span>
+        <span>{{ t.nav_status }}</span>
+    </a>
+</nav>
 {% endmacro %}
