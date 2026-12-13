@@ -1,288 +1,300 @@
 {% extends "base.html" %}
-{% from "_macros.html" import lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
 {% block title %}{{ t.dash_title }} {{ pawang.nama }}: SiPawang Bali{% endblock %}
 
 {% block topbar %}
-<header class="app-bar">
-    <div class="bar-tools">
-        {{ lang_btn(t) }}
-        {{ theme_btn(t) }}
+<header class="site-header">
+    <div class="header-inner">
+        <div class="header-left-group">
+            {{ brand_logo() }}
+            <span class="brand-name">{{ t.dash_title }}</span>
+        </div>
+
+        <div class="header-actions">
+            <div class="header-tools">
+                {{ lang_btn(t) }}
+                {{ theme_btn(t) }}
+            </div>
+            <form action="{{ url_for('logout_pawang') }}" method="POST" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="bar-text-btn">{{ t.btn_logout }}</button>
+            </form>
+        </div>
     </div>
-    <span class="bar-title">{{ t.dash_title }}</span>
-    <form action="{{ url_for('logout_pawang') }}" method="POST" class="inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="bar-text-btn">{{ t.btn_logout }}</button>
-    </form>
 </header>
 {% endblock %}
 
 {% block content %}
 {% set label_status = {'menunggu': t.st_menunggu, 'diproses': t.st_diproses} %}
 
-<!-- Profil Petugas + Toggle Ketersediaan -->
-<section class="petugas-card">
-    <div class="petugas-head-row">
-        <div class="petugas-info">
-            <h1>{{ pawang.nama }}</h1>
-            <p>{{ pawang.pos_jaga }}</p>
+<div class="page-container is-wide">
+    <div class="dash-top-grid">
+        <!-- Profil Petugas + Toggle Ketersediaan -->
+        <section class="petugas-card">
+            <div class="petugas-head-row">
+                <div class="petugas-info">
+                    <h1>{{ pawang.nama }}</h1>
+                    <p>{{ pawang.pos_jaga }}</p>
+                </div>
+                <span class="bar-pill-mini">{{ pawang.area_tugas|title }}</span>
+            </div>
+
+            <div class="segment-bar duty-segment">
+                <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="status" value="tersedia">
+                    <button
+                        type="submit"
+                        class="seg-btn {% if pawang.is_tersedia() %}is-active{% endif %}"
+                        {% if sedang_bertugas %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+                    >
+                        {{ t.btn_avail }}
+                    </button>
+                </form>
+                <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="status" value="sibuk">
+                    <button type="submit" class="seg-btn {% if not pawang.is_tersedia() %}is-active{% endif %}">{{ t.btn_busy }}</button>
+                </form>
+            </div>
+            {% if sedang_bertugas %}
+                <p class="duty-lock-note">{{ t.duty_lock_note }}</p>
+            {% endif %}
+        </section>
+
+        <!-- Ringkasan Angka Area -->
+        <section class="stat-strip" aria-label="Ringkasan area">
+            <div class="stat-box">
+                <strong>{{ ringkasan.aktif }}</strong>
+                <span>{{ t.stat_active }}</span>
+            </div>
+            <div class="stat-box">
+                <strong>{{ ringkasan.selesai }}</strong>
+                <span>{{ t.stat_done }}</span>
+            </div>
+            <div class="stat-box">
+                <strong>{{ daftar_blokir|length }}</strong>
+                <span>{{ t.stat_blocked }}</span>
+            </div>
+        </section>
+    </div>
+
+    <!-- Seksi 1: Perlu Ditangani -->
+    <section class="dash-section">
+        <div class="block-head">
+            <h2>{{ t.sec_active_title }}</h2>
+            <span class="mono-tag">{{ t.auto_tag }}</span>
         </div>
-        <span class="bar-pill-mini">{{ pawang.area_tugas|title }}</span>
-    </div>
 
-    <div class="segment-bar duty-segment">
-        <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="status" value="tersedia">
-            <button
-                type="submit"
-                class="seg-btn {% if pawang.is_tersedia() %}is-active{% endif %}"
-                {% if sedang_bertugas %}disabled title="{{ t.duty_lock_title }}"{% endif %}
-            >
-                {{ t.btn_avail }}
-            </button>
-        </form>
-        <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="status" value="sibuk">
-            <button type="submit" class="seg-btn {% if not pawang.is_tersedia() %}is-active{% endif %}">{{ t.btn_busy }}</button>
-        </form>
-    </div>
-    {% if sedang_bertugas %}
-        <p class="duty-lock-note">{{ t.duty_lock_note }}</p>
-    {% endif %}
-</section>
-
-<!-- Ringkasan Angka Area -->
-<section class="stat-strip" aria-label="Ringkasan area">
-    <div class="stat-box">
-        <strong>{{ ringkasan.aktif }}</strong>
-        <span>{{ t.stat_active }}</span>
-    </div>
-    <div class="stat-box">
-        <strong>{{ ringkasan.selesai }}</strong>
-        <span>{{ t.stat_done }}</span>
-    </div>
-    <div class="stat-box">
-        <strong>{{ daftar_blokir|length }}</strong>
-        <span>{{ t.stat_blocked }}</span>
-    </div>
-</section>
-
-<!-- Seksi 1: Perlu Ditangani -->
-<section class="filter-block">
-    <div class="block-head">
-        <h2>{{ t.sec_active_title }}</h2>
-        <span class="mono-tag">{{ t.auto_tag }}</span>
-    </div>
-
-    {% if daftar_laporan %}
-        <div class="call-list">
-            {% for item in daftar_laporan %}
-                <article class="call-card">
-                    <div class="call-top">
-                        <div>
-                            <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
-                            <h3>{{ opt_label(item.jenis_barang) }}</h3>
+        {% if daftar_laporan %}
+            <div class="call-list">
+                {% for item in daftar_laporan %}
+                    <article class="call-card">
+                        <div class="call-top">
+                            <div>
+                                <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
+                                <h3>{{ opt_label(item.jenis_barang) }}</h3>
+                            </div>
+                            <span class="dist-black-pill">{{ item.jarak_sekarang|round|int }} m · {{ t.eta_min_short_fmt.replace('{m}', item.eta_menit|string) }}</span>
                         </div>
-                        <span class="dist-black-pill">{{ item.jarak_sekarang|round|int }} m</span>
-                    </div>
 
-                    <div class="call-pills">
-                        <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
-                        {% if item.status == 'menunggu' %}
-                            {% if item.id_pawang == pawang.id %}
-                                <span class="mini-pill">{{ t.assigned_me }}</span>
-                            {% elif item.id_pawang %}
-                                <span class="mini-pill">{{ t.assigned_other }} {{ item.nama_pawang }}</span>
-                            {% else %}
-                                <span class="mini-pill">{{ t.queue_tag }}</span>
+                        <div class="call-pills">
+                            <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
+                            {% if item.status == 'menunggu' %}
+                                {% if item.id_pawang == pawang.id %}
+                                    <span class="mini-pill">{{ t.assigned_me }}</span>
+                                {% elif item.id_pawang %}
+                                    <span class="mini-pill">{{ t.assigned_other }} {{ item.nama_pawang }}</span>
+                                {% else %}
+                                    <span class="mini-pill">{{ t.queue_tag }}</span>
+                                {% endif %}
                             {% endif %}
-                        {% endif %}
-                        <span class="mini-pill">{{ t.shirt_prefix }} {{ opt_label(item.warna_baju) }}</span>
-                        {% if item.ciri_pakaian %}
-                            <span class="mini-pill">{{ opt_label(item.ciri_pakaian) }}</span>
-                        {% endif %}
-                    </div>
-
-                    {% if item.catatan %}
-                        <p class="call-note">{{ t.landmark_prefix }} {{ item.catatan }}</p>
-                    {% endif %}
-
-                    {% if item.foto_filename %}
-                        {% set foto_url = url_for('foto_laporan', nama=item.foto_filename) %}
-                        <div class="call-photo">
-                            <img
-                                src="{{ foto_url }}"
-                                alt="{{ t.lightbox_alt }} #{{ item.id }}"
-                                onclick="bukaFotoPenuh('{{ foto_url }}')"
-                            >
-                            <button
-                                type="button"
-                                class="btn-photo-full"
-                                onclick="bukaFotoPenuh('{{ foto_url }}')"
-                            >
-                                <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <polyline points="15 3 21 3 21 9"/>
-                                    <polyline points="9 21 3 21 3 15"/>
-                                    <line x1="21" y1="3" x2="14" y2="10"/>
-                                    <line x1="3" y1="21" x2="10" y2="14"/>
-                                </svg>
-                                <span>{{ t.btn_full_photo }}</span>
-                            </button>
+                            <span class="mini-pill">{{ t.shirt_prefix }} {{ opt_label(item.warna_baju) }}</span>
+                            {% if item.ciri_pakaian %}
+                                <span class="mini-pill">{{ opt_label(item.ciri_pakaian) }}</span>
+                            {% endif %}
                         </div>
-                    {% endif %}
 
-                    <div class="call-actions">
-                        <a
-                            href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="act-pill act-outline"
-                        >
-                            {{ t.btn_open_map }}
-                        </a>
+                        {% if item.catatan %}
+                            <p class="call-note">{{ t.landmark_prefix }} {{ item.catatan }}</p>
+                        {% endif %}
 
-                        {% if item.status == 'menunggu' %}
+                        {% if item.foto_filename %}
+                            {% set foto_url = url_for('foto_laporan', nama=item.foto_filename) %}
+                            <div class="call-photo">
+                                <img
+                                    src="{{ foto_url }}"
+                                    alt="{{ t.lightbox_alt }} #{{ item.id }}"
+                                    onclick="bukaFotoPenuh('{{ foto_url }}')"
+                                >
+                                <button
+                                    type="button"
+                                    class="btn-photo-full"
+                                    onclick="bukaFotoPenuh('{{ foto_url }}')"
+                                >
+                                    <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="15 3 21 3 21 9"/>
+                                        <polyline points="9 21 3 21 3 15"/>
+                                        <line x1="21" y1="3" x2="14" y2="10"/>
+                                        <line x1="3" y1="21" x2="10" y2="14"/>
+                                    </svg>
+                                    <span>{{ t.btn_full_photo }}</span>
+                                </button>
+                            </div>
+                        {% endif %}
+
+                        <div class="call-actions">
+                            <a
+                                href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="act-pill act-outline"
+                            >
+                                {{ t.btn_open_map }}
+                            </a>
+
+                            {% if item.status == 'menunggu' %}
+                                <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <input type="hidden" name="aksi" value="ambil">
+                                    <button
+                                        type="submit"
+                                        class="act-pill act-black"
+                                        {% if sedang_bertugas %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+                                    >
+                                        {{ t.btn_take }}
+                                    </button>
+                                </form>
+                            {% endif %}
+
+                            {% set kunci_laporan_lain = sedang_bertugas and item.status == 'menunggu' %}
                             <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                <input type="hidden" name="aksi" value="ambil">
+                                <input type="hidden" name="aksi" value="selesai">
                                 <button
                                     type="submit"
                                     class="act-pill act-black"
-                                    {% if sedang_bertugas %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+                                    {% if kunci_laporan_lain %}disabled title="{{ t.duty_lock_title }}"{% endif %}
                                 >
-                                    {{ t.btn_take }}
+                                    {{ t.btn_done }}
                                 </button>
                             </form>
-                        {% endif %}
 
-                        {% set kunci_laporan_lain = sedang_bertugas and item.status == 'menunggu' %}
-                        <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <input type="hidden" name="aksi" value="selesai">
-                            <button
-                                type="submit"
-                                class="act-pill act-black"
-                                {% if kunci_laporan_lain %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+                            {% set fake_desc = t.fake_modal_desc_fmt.replace('{id}', item.id|string) %}
+                            <form
+                                action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
+                                method="POST"
+                                class="inline-form"
+                                onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });"
                             >
-                                {{ t.btn_done }}
-                            </button>
-                        </form>
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <input type="hidden" name="aksi" value="palsu">
+                                <button
+                                    type="submit"
+                                    class="act-pill act-danger"
+                                    {% if kunci_laporan_lain %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+                                >
+                                    {{ t.btn_fake }}
+                                </button>
+                            </form>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-box">{{ t.empty_active_fmt.replace('{area}', pawang.area_tugas|title) }}</div>
+        {% endif %}
+    </section>
 
-                        {% set fake_desc = t.fake_modal_desc_fmt.replace('{id}', item.id|string) %}
-                        <form
-                            action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
-                            method="POST"
-                            class="inline-form"
-                            onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });"
-                        >
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <input type="hidden" name="aksi" value="palsu">
-                            <button
-                                type="submit"
-                                class="act-pill act-danger"
-                                {% if kunci_laporan_lain %}disabled title="{{ t.duty_lock_title }}"{% endif %}
+    <hr class="soft-divider">
+
+    <!-- Seksi 2: Log Laporan Selesai -->
+    <section class="dash-section">
+        <div class="block-head">
+            <h2>{{ t.sec_log_title }}</h2>
+            <span class="mono-tag">{{ t.recorded_fmt.replace('{n}', log_selesai|length|string) }}</span>
+        </div>
+
+        {% if log_selesai %}
+            <div class="log-list">
+                {% for item in log_selesai %}
+                    <article class="log-card">
+                        <div class="log-top">
+                            <div>
+                                <span class="mono-tag">#{{ item.laporan_id }}</span>
+                                <h3>{{ opt_label(item.jenis_barang) }}</h3>
+                            </div>
+                            <span class="mini-pill is-status-selesai">{{ t.st_selesai }}</span>
+                        </div>
+
+                        <div class="log-meta-grid">
+                            <div>
+                                <span>{{ t.log_handled_by }}</span>
+                                <strong>{{ item.nama_pawang or t.log_area_staff }}</strong>
+                            </div>
+                            <div>
+                                <span>{{ t.log_outfit }}</span>
+                                <strong>{{ opt_label(item.warna_baju) }}{% if item.ciri_pakaian %} · {{ opt_label(item.ciri_pakaian) }}{% endif %}</strong>
+                            </div>
+                            <div>
+                                <span>{{ t.log_in }}</span>
+                                <strong class="mono-val">{{ item.created_at.replace('T', ' ') }}</strong>
+                            </div>
+                            <div>
+                                <span>{{ t.log_out }}</span>
+                                <strong class="mono-val">{{ (item.selesai_at or item.created_at).replace('T', ' ') }}</strong>
+                            </div>
+                        </div>
+
+                        <div class="log-foot">
+                            <a
+                                href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="act-pill act-outline"
                             >
-                                {{ t.btn_fake }}
-                            </button>
+                                {{ t.btn_open_map }}
+                            </a>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-box">{{ t.empty_log_fmt.replace('{area}', pawang.area_tugas|title) }}</div>
+        {% endif %}
+    </section>
+
+    <hr class="soft-divider">
+
+    <!-- Seksi 3: Perangkat Diblokir -->
+    <section class="dash-section">
+        <div class="block-head is-tight">
+            <h2>{{ t.sec_blocked_title }}</h2>
+            <span class="mono-tag">{{ t.active_count_fmt.replace('{n}', daftar_blokir|length|string) }}</span>
+        </div>
+        <p class="section-desc">{{ t.blocked_desc }}</p>
+
+        {% if daftar_blokir %}
+            <div class="call-list">
+                {% for b in daftar_blokir %}
+                    <div class="block-card">
+                        <div>
+                            <strong class="mono-tag-dark">{% if b.perangkat_id %}{{ t.device_prefix }} {{ b.perangkat_id[:8] }}{% else %}{{ t.network_prefix }} {{ b.ip_address }}{% endif %}</strong>
+                            <span class="block-meta">{{ b.alasan }}</span>
+                            <span class="block-meta">{{ t.until_prefix }} {{ b.blocked_until.replace('T', ' ') }}</span>
+                        </div>
+                        <form action="{{ url_for('hapus_blokir_pawang', blokir_id=b.id) }}" method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="act-pill act-outline">{{ t.btn_unblock }}</button>
                         </form>
                     </div>
-                </article>
-            {% endfor %}
-        </div>
-    {% else %}
-        <div class="empty-box">{{ t.empty_active_fmt.replace('{area}', pawang.area_tugas|title) }}</div>
-    {% endif %}
-</section>
-
-<hr class="soft-divider">
-
-<!-- Seksi 2: Log Laporan Selesai -->
-<section class="filter-block">
-    <div class="block-head">
-        <h2>{{ t.sec_log_title }}</h2>
-        <span class="mono-tag">{{ t.recorded_fmt.replace('{n}', log_selesai|length|string) }}</span>
-    </div>
-
-    {% if log_selesai %}
-        <div class="log-list">
-            {% for item in log_selesai %}
-                <article class="log-card">
-                    <div class="log-top">
-                        <div>
-                            <span class="mono-tag">#{{ item.laporan_id }}</span>
-                            <h3>{{ opt_label(item.jenis_barang) }}</h3>
-                        </div>
-                        <span class="mini-pill is-status-selesai">{{ t.st_selesai }}</span>
-                    </div>
-
-                    <div class="log-meta-grid">
-                        <div>
-                            <span>{{ t.log_handled_by }}</span>
-                            <strong>{{ item.nama_pawang or t.log_area_staff }}</strong>
-                        </div>
-                        <div>
-                            <span>{{ t.log_outfit }}</span>
-                            <strong>{{ opt_label(item.warna_baju) }}{% if item.ciri_pakaian %} · {{ opt_label(item.ciri_pakaian) }}{% endif %}</strong>
-                        </div>
-                        <div>
-                            <span>{{ t.log_in }}</span>
-                            <strong class="mono-val">{{ item.created_at.replace('T', ' ') }}</strong>
-                        </div>
-                        <div>
-                            <span>{{ t.log_out }}</span>
-                            <strong class="mono-val">{{ (item.selesai_at or item.created_at).replace('T', ' ') }}</strong>
-                        </div>
-                    </div>
-
-                    <div class="log-foot">
-                        <a
-                            href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="act-pill act-outline"
-                        >
-                            {{ t.btn_open_map }}
-                        </a>
-                    </div>
-                </article>
-            {% endfor %}
-        </div>
-    {% else %}
-        <div class="empty-box">{{ t.empty_log_fmt.replace('{area}', pawang.area_tugas|title) }}</div>
-    {% endif %}
-</section>
-
-<hr class="soft-divider">
-
-<!-- Seksi 3: Perangkat Diblokir -->
-<section class="filter-block">
-    <div class="block-head is-tight">
-        <h2>{{ t.sec_blocked_title }}</h2>
-        <span class="mono-tag">{{ t.active_count_fmt.replace('{n}', daftar_blokir|length|string) }}</span>
-    </div>
-    <p class="section-desc">{{ t.blocked_desc }}</p>
-
-    {% if daftar_blokir %}
-        <div class="call-list">
-            {% for b in daftar_blokir %}
-                <div class="block-card">
-                    <div>
-                        <strong class="mono-tag-dark">{% if b.perangkat_id %}{{ t.device_prefix }} {{ b.perangkat_id[:8] }}{% else %}{{ t.network_prefix }} {{ b.ip_address }}{% endif %}</strong>
-                        <span class="block-meta">{{ b.alasan }}</span>
-                        <span class="block-meta">{{ t.until_prefix }} {{ b.blocked_until.replace('T', ' ') }}</span>
-                    </div>
-                    <form action="{{ url_for('hapus_blokir_pawang', blokir_id=b.id) }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button type="submit" class="act-pill act-outline">{{ t.btn_unblock }}</button>
-                    </form>
-                </div>
-            {% endfor %}
-        </div>
-    {% else %}
-        <div class="empty-box">{{ t.empty_blocked }}</div>
-    {% endif %}
-</section>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-box">{{ t.empty_blocked }}</div>
+        {% endif %}
+    </section>
+</div>
 
 <!-- Pop-up Panggilan Tugas Baru (khusus saat petugas Tersedia) -->
 <dialog id="incoming-task-dialog" class="app-modal" aria-labelledby="incoming-title">
@@ -319,7 +331,7 @@
             <form id="incoming-accept-form" method="POST" action="">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="aksi" value="ambil">
-                <button type="submit" class="btn-black-pill">{{ t.btn_take }}</button>
+                <button type="submit" class="btn-primary-pill">{{ t.btn_take }}</button>
             </form>
             <button type="button" id="incoming-close-btn" class="btn-outline-pill">{{ t.inc_view_list }}</button>
         </div>
@@ -335,7 +347,8 @@
         inc_title_fmt: {{ t.inc_title_fmt|tojson }},
         inc_sub_fmt: {{ t.inc_sub_fmt|tojson }},
         shirt_prefix: {{ t.shirt_prefix|tojson }},
-        inc_no_landmark: {{ t.inc_no_landmark|tojson }}
+        inc_no_landmark: {{ t.inc_no_landmark|tojson }},
+        eta_min_short_fmt: {{ t.eta_min_short_fmt|tojson }}
     };
     const versiAwal = {{ versi|tojson }};
     const pawangId = {{ pawang.id|tojson }};
@@ -432,7 +445,9 @@
         butuhReloadSetelahTutup = Boolean(perluReload);
 
         incomingBadgeText.textContent = task.ditugaskan_ke_saya ? TXT.inc_badge_me : TXT.inc_badge_new;
-        incomingDist.textContent = `${task.jarak_meter} m`;
+        incomingDist.textContent = task.eta_menit
+            ? `${task.jarak_meter} m · ${TXT.eta_min_short_fmt.replace("{m}", task.eta_menit)}`
+            : `${task.jarak_meter} m`;
         incomingTitle.textContent = TXT.inc_title_fmt.replace("{id}", task.id);
         incomingSub.textContent = TXT.inc_sub_fmt.replace("{time}", task.created_at);
         incomingBarang.textContent = task.jenis_barang;

@@ -1,22 +1,17 @@
 {% extends "base.html" %}
-{% from "_macros.html" import lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
 {% block title %}{{ t.login_title }}{% endblock %}
 
 {% block content %}
-<div class="login-screen">
-    <div class="login-top-tools">
-        {{ lang_btn(t) }}
-        {{ theme_btn(t) }}
-    </div>
+<div class="login-stage">
+    <div class="login-card">
+        <div class="login-top-tools">
+            {{ lang_btn(t) }}
+            {{ theme_btn(t) }}
+        </div>
 
-    <div class="login-center">
         <div class="login-brand">
-            <div class="login-logo-mark" aria-hidden="true">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3L4 7v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V7l-8-4z"/>
-                    <circle cx="12" cy="11.5" r="2.2"/>
-                </svg>
-            </div>
+            {{ brand_logo('login-logo-img') }}
             <h1>{{ t.login_h1 }}</h1>
             <p class="login-sub">{{ t.login_sub }}</p>
         </div>
@@ -24,27 +19,27 @@
         <form action="{{ url_for('login_pawang') }}" method="POST" id="form-login" class="login-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-            <div class="login-field">
+            <div class="field-group">
                 <label for="username" class="mini-label">{{ t.lbl_username }}</label>
                 <input
                     type="text"
                     id="username"
                     name="username"
-                    class="pill-input"
+                    class="form-input"
                     placeholder="{{ t.ph_username }}"
                     required
                     autocomplete="username"
                 >
             </div>
 
-            <div class="login-field">
+            <div class="field-group">
                 <label for="password" class="mini-label">{{ t.lbl_password }}</label>
                 <div class="password-wrap">
                     <input
                         type="password"
                         id="password"
                         name="password"
-                        class="pill-input has-toggle"
+                        class="form-input has-toggle"
                         placeholder="{{ t.ph_password }}"
                         required
                         autocomplete="current-password"
@@ -69,13 +64,13 @@
                 </div>
             </div>
 
-            <button type="submit" class="btn-black-pill login-submit">{{ t.btn_login }}</button>
+            <button type="submit" class="btn-primary-pill login-submit">{{ t.btn_login }}</button>
         </form>
-    </div>
 
-    <footer class="login-footer">
-        <p>{{ t.login_footer }}</p>
-    </footer>
+        <footer class="login-footer">
+            <p>{{ t.login_footer }}</p>
+        </footer>
+    </div>
 </div>
 {% endblock %}
 

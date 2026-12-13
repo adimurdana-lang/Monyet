@@ -247,6 +247,7 @@ def api_cek_lokasi():
                 "lng": p.posisi.lng,
                 "status": p.status,
                 "jarak_meter": jarak_p,
+                "eta_menit": Lokasi.estimasi_menit_dari_jarak(jarak_p, buffer_menit=1),
                 "is_terdekat": bool(pawang_terdekat and p.id == pawang_terdekat.id),
             }
         )
@@ -271,6 +272,7 @@ def api_cek_lokasi():
                 "lat": pawang_terdekat.posisi.lat,
                 "lng": pawang_terdekat.posisi.lng,
                 "jarak_meter": jarak,
+                "eta_menit": Lokasi.estimasi_menit_dari_jarak(jarak, buffer_menit=1),
             }
             if pawang_terdekat
             else None,
@@ -401,6 +403,14 @@ def kirim_laporan():
     return redirect(url_for("status_laporan", laporan_id=laporan.id))
 
 
+@app.route("/status")
+def status_kosong():
+    last_id = session.get("last_laporan_id")
+    if last_id and sistem.laporan_masih_aktif(last_id) and punya_laporan(last_id):
+        return redirect(url_for("status_laporan", laporan_id=last_id))
+    return render_template("status.html", laporan=None)
+
+
 @app.route("/status/<int:laporan_id>")
 def status_laporan(laporan_id: int):
     if not punya_laporan(laporan_id):
@@ -434,6 +444,11 @@ def api_status_laporan(laporan_id: int):
                 "id_pawang": detail["id_pawang"],
                 "nama_pawang": detail["nama_pawang"],
                 "jarak_pawang": detail["jarak_pawang"],
+                "eta_menit": detail["eta_menit"],
+                "eta_sisa_menit": detail["eta_sisa_menit"],
+                "eta_jam_tiba": detail["eta_jam_tiba"],
+                "eta_detik_total": detail["eta_detik_total"],
+                "eta_berlalu_detik": detail["eta_berlalu_detik"],
             }
         )
     selesai = sistem.ambil_log_selesai_by_laporan_id(laporan_id)
@@ -444,9 +459,14 @@ def api_status_laporan(laporan_id: int):
                 "id_pawang": None,
                 "nama_pawang": selesai["nama_pawang"],
                 "jarak_pawang": None,
+                "eta_menit": None,
+                "eta_sisa_menit": None,
+                "eta_jam_tiba": None,
+                "eta_detik_total": None,
+                "eta_berlalu_detik": 0,
             }
         )
-    return jsonify({"status": "cleared", "id_pawang": None}), 200
+    return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
 
 
 @app.route("/foto/<nama>")
@@ -545,6 +565,10 @@ def _ringkas_tugas_menunggu(
             "ciri_pakaian": terjemahkan_nilai(item["ciri_pakaian"] or "", lang),
             "catatan": item["catatan"] or "",
             "jarak_meter": round(item["jarak_sekarang"]),
+            "eta_menit": item.get(
+                "eta_menit",
+                Lokasi.estimasi_menit_dari_jarak(item["jarak_sekarang"], buffer_menit=0),
+            ),
             "ditugaskan_ke_saya": item["id_pawang"] == pawang.id,
             "created_at": item["created_at"].replace("T", " "),
         }
