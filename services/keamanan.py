@@ -1,7 +1,20 @@
+import io
 import secrets
+import time
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+
+try:
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    Image.MAX_IMAGE_PIXELS = 25_000_000
+    _PIL_TERSEDIA = True
+except ImportError:  # pragma: no cover
+    Image = None
+    ImageOps = None
+    UnidentifiedImageError = Exception
+    _PIL_TERSEDIA = False
 
 from models.lokasi import Lokasi
 from services.database import Database
@@ -92,13 +105,19 @@ class ValidasiKeamanan:
     BATAS_AKTIF_PER_IP = 5  # Longgar: satu IP bisa dipakai banyak pengunjung sekaligus
     BATAS_PERANGKAT_NAKAL_PER_IP = 3  # Perangkat diblokir dalam 24 jam sebelum IP ikut diblokir
     BATAS_GAGAL_LOGIN = 5
+    BATAS_GAGAL_LOGIN_USERNAME = 10
     DURASI_KUNCI_LOGIN_MENIT = 10
     SIMPAN_JEJAK_JAM = 24  # Lama ID perangkat/riwayat disimpan sebelum dibersihkan
-    MAKS_UKURAN_FOTO = 10 * 1024 * 1024  # 10 MB
+    INTERVAL_BERSIH_DETIK = 600  # Jalankan pembersihan data kedaluwarsa maks tiap 10 menit
+    MAKS_UKURAN_FOTO = 15 * 1024 * 1024  # 15 MB batas aman raw input (sebelum auto-kompres)
+    MAKS_DIMENSI_FOTO = 1280  # Sisi terpanjang maksimal (px) setelah kompresi
+    KUALITAS_KOMPRES_FOTO = 78
     EKSTENSI_FOTO = {".jpg", ".jpeg", ".png", ".webp"}
+    FORMAT_KE_EKSTENSI = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 
     def __init__(self, db: Database):
         self._db = db
+        self._terakhir_bersih = 0.0
 
     # ------------------------------------------
     # Login petugas (disimpan di database agar tahan restart & multi-worker)
@@ -109,27 +128,41 @@ class ValidasiKeamanan:
             timespec="seconds"
         )
 
-    def cek_kunci_login(self, ip_address: str) -> tuple[bool, str | None]:
-        """Mengunci login sementara selama 10 menit jika gagal >= 5 kali."""
+    def cek_kunci_login(
+        self, ip_address: str, username: str = ""
+    ) -> tuple[bool, str | None]:
+        """Mengunci login sementara selama 10 menit jika gagal >= 5x per IP atau >= 10x per akun."""
+        batas = self._batas_kunci_login()
+        user_norm = (username or "").strip().lower()
         with self._db.get_koneksi() as conn:
-            jumlah = conn.execute(
+            jumlah_ip = conn.execute(
                 "SELECT COUNT(*) FROM gagal_login WHERE ip_address = ? AND created_at > ?;",
-                (ip_address, self._batas_kunci_login()),
+                (ip_address, batas),
             ).fetchone()[0]
-        if jumlah >= self.BATAS_GAGAL_LOGIN:
+            jumlah_user = 0
+            if user_norm:
+                jumlah_user = conn.execute(
+                    "SELECT COUNT(*) FROM gagal_login WHERE username = ? AND created_at > ?;",
+                    (user_norm, batas),
+                ).fetchone()[0]
+        if jumlah_ip >= self.BATAS_GAGAL_LOGIN or jumlah_user >= self.BATAS_GAGAL_LOGIN_USERNAME:
             return False, "Terlalu banyak percobaan. Coba lagi dalam beberapa menit."
         return True, None
 
-    def catat_gagal_login(self, ip_address: str) -> None:
+    def catat_gagal_login(self, ip_address: str, username: str = "") -> None:
+        user_norm = (username or "").strip().lower()[:60]
         with self._db.get_koneksi() as conn:
             conn.execute(
-                "INSERT INTO gagal_login (ip_address, created_at) VALUES (?, ?);",
-                (ip_address, sekarang_iso()),
+                "INSERT INTO gagal_login (ip_address, username, created_at) VALUES (?, ?, ?);",
+                (ip_address, user_norm, sekarang_iso()),
             )
 
-    def reset_gagal_login(self, ip_address: str) -> None:
+    def reset_gagal_login(self, ip_address: str, username: str = "") -> None:
+        user_norm = (username or "").strip().lower()
         with self._db.get_koneksi() as conn:
             conn.execute("DELETE FROM gagal_login WHERE ip_address = ?;", (ip_address,))
+            if user_norm:
+                conn.execute("DELETE FROM gagal_login WHERE username = ?;", (user_norm,))
 
     # ------------------------------------------
     # Geofencing, CSRF, honeypot
@@ -388,8 +421,12 @@ class ValidasiKeamanan:
             )
         return "sukses", "Laporan dibatalkan."
 
-    def bersihkan_data_kedaluwarsa(self) -> None:
+    def bersihkan_data_kedaluwarsa(self, paksa: bool = False) -> None:
         """Menghapus jejak perangkat/IP yang sudah tidak diperlukan (privasi pengunjung)."""
+        sekarang_mono = time.monotonic()
+        if not paksa and (sekarang_mono - self._terakhir_bersih) < self.INTERVAL_BERSIH_DETIK:
+            return
+        self._terakhir_bersih = sekarang_mono
         batas = (sekarang() - timedelta(hours=self.SIMPAN_JEJAK_JAM)).isoformat(timespec="seconds")
         with self._db.get_koneksi() as conn:
             conn.execute(
@@ -404,41 +441,104 @@ class ValidasiKeamanan:
             conn.execute("DELETE FROM blokir_ip WHERE blocked_until < ?;", (sekarang_iso(),))
 
     # ------------------------------------------
-    # Upload foto
+    # Upload foto (validasi ketat + auto-compress + strip EXIF)
     # ------------------------------------------
 
     def validasi_dan_simpan_foto(
         self, file_storage, folder_upload: Path
     ) -> tuple[str | None, str | None]:
         """
-        Memvalidasi ekstensi, ukuran, dan header biner (magic bytes) foto,
-        lalu menyimpannya dengan nama acak (UUID).
-        Mengembalikan (nama_file_tersimpan, pesan_error).
+        Memvalidasi header biner (magic bytes), mendekode gambar penuh (tahan
+        polyglot & decompression bomb), menghapus metadata EXIF/GPS, mengecilkan
+        dimensi/ukuran otomatis agar ringan di server, lalu menyimpan dengan UUID.
+        Ekstensi akhir selalu berasal dari format terverifikasi, bukan nama file klien.
         """
         if not file_storage or not file_storage.filename:
             return None, None
 
-        ekstensi = Path(file_storage.filename).suffix.lower()
-        if ekstensi not in self.EKSTENSI_FOTO:
+        ekstensi_klien = Path(file_storage.filename).suffix.lower()
+        if ekstensi_klien and ekstensi_klien not in self.EKSTENSI_FOTO:
             return None, "Format foto harus JPG, JPEG, PNG, atau WEBP."
 
         konten = file_storage.read(self.MAKS_UKURAN_FOTO + 1)
+        if not konten:
+            return None, "File foto kosong."
         if len(konten) > self.MAKS_UKURAN_FOTO:
-            return None, "Ukuran foto terlalu besar (maksimal 10 MB)."
+            return None, "Ukuran foto terlalu besar (maksimal 15 MB sebelum kompresi)."
 
-        if not self._cek_magic_bytes_gambar(konten):
+        format_magic = self._deteksi_format_magic(konten)
+        if not format_magic:
             return None, "File yang diunggah bukan gambar yang valid."
 
+        konten_akhir, ekstensi_akhir = self._proses_dan_kompres_foto(konten, format_magic)
+        if konten_akhir is None or ekstensi_akhir is None:
+            return None, "File foto rusak atau tidak dapat diproses sebagai gambar valid."
+
         folder_upload.mkdir(parents=True, exist_ok=True)
-        nama_aman = f"{uuid.uuid4().hex}{ekstensi}"
-        (folder_upload / nama_aman).write_bytes(konten)
+        nama_aman = f"{uuid.uuid4().hex}{ekstensi_akhir}"
+        (folder_upload / nama_aman).write_bytes(konten_akhir)
         return nama_aman, None
+
+    def _proses_dan_kompres_foto(
+        self, konten: bytes, format_magic: str
+    ) -> tuple[bytes | None, str | None]:
+        """Dekode ulang gambar via Pillow untuk strip EXIF, cegah polyglot, & auto-kompres."""
+        if not _PIL_TERSEDIA:
+            return konten, self.FORMAT_KE_EKSTENSI[format_magic]
+
+        try:
+            with Image.open(io.BytesIO(konten)) as img:
+                fmt = (img.format or "").upper()
+                if fmt not in self.FORMAT_KE_EKSTENSI:
+                    return None, None
+                img.load()
+                img = ImageOps.exif_transpose(img)
+                if max(img.size) > self.MAKS_DIMENSI_FOTO:
+                    img.thumbnail(
+                        (self.MAKS_DIMENSI_FOTO, self.MAKS_DIMENSI_FOTO),
+                        Image.Resampling.LANCZOS,
+                    )
+
+                buf = io.BytesIO()
+                # Simpan sebagai WebP jika input sudah WebP, selain itu JPEG progresif ringan
+                # (menghapus semua metadata EXIF & GPS serta menekan ukuran ke ~80-250 KB).
+                if fmt == "WEBP":
+                    if img.mode not in ("RGB", "RGBA"):
+                        img = img.convert("RGB")
+                    img.save(buf, format="WEBP", quality=self.KUALITAS_KOMPRES_FOTO, method=4)
+                    return buf.getvalue(), ".webp"
+
+                if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                    latar = Image.new("RGB", img.size, (255, 255, 255))
+                    sumber = img.convert("RGBA")
+                    latar.paste(sumber, mask=sumber.split()[-1])
+                    img = latar
+                elif img.mode != "RGB":
+                    img = img.convert("RGB")
+
+                img.save(
+                    buf,
+                    format="JPEG",
+                    quality=self.KUALITAS_KOMPRES_FOTO,
+                    optimize=True,
+                    progressive=True,
+                )
+                return buf.getvalue(), ".jpg"
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            return None, None
+
+    @staticmethod
+    def _deteksi_format_magic(data: bytes) -> str | None:
+        if len(data) < 12:
+            return None
+        if data.startswith(b"\xff\xd8\xff"):
+            return "JPEG"
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "PNG"
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "WEBP"
+        return None
 
     @staticmethod
     def _cek_magic_bytes_gambar(data: bytes) -> bool:
-        if len(data) < 12:
-            return False
-        is_jpeg = data.startswith(b"\xff\xd8\xff")
-        is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
-        is_webp = data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-        return is_jpeg or is_png or is_webp
+        return ValidasiKeamanan._deteksi_format_magic(data) is not None

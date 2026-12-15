@@ -337,6 +337,133 @@ def test_debug_tidak_menyala_secara_default():
     assert "debug=True" not in teks
 
 
+def test_security_headers_dan_gzip(app):
+    klien = buat_klien(app)
+    resp = klien.get("/", headers={"Accept-Encoding": "gzip"})
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "DENY"
+    assert resp.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert "frame-ancestors 'none'" in resp.headers.get("Content-Security-Policy", "")
+    assert resp.headers.get("Content-Encoding") == "gzip"
+
+
+def test_open_redirect_ganti_bahasa_ditolak(app):
+    klien = buat_klien(app)
+    for referer in (
+        "http://localhost//evil.com/phish",
+        "http://localhost/\\evil.com",
+        "https://evil.com/login",
+    ):
+        resp = klien.get("/lang/en", headers={"Referer": referer})
+        assert resp.status_code == 302
+        assert resp.headers["Location"] in ("/", "http://localhost/")
+
+
+def test_rotasi_csrf_saat_login_dan_logout(app):
+    klien = buat_klien(app, ip="10.8.8.1")
+    klien.get("/petugas/login")
+    tok_awal = csrf(klien)
+    resp_login = klien.post(
+        "/petugas/login",
+        data={"csrf_token": tok_awal, "username": "adi_undiksha", "password": "pawang123"},
+    )
+    assert resp_login.headers["Location"].endswith("/petugas/dashboard")
+    tok_login = csrf(klien)
+    assert tok_login != tok_awal
+
+    klien.post("/petugas/logout", data={"csrf_token": tok_login})
+    tok_logout = csrf(klien)
+    assert tok_logout != tok_login
+
+
+def test_kunci_login_per_username_lintas_ip(app):
+    from app import keamanan
+
+    for idx in range(keamanan.BATAS_GAGAL_LOGIN_USERNAME):
+        k = buat_klien(app, ip=f"10.6.0.{idx + 1}")
+        k.get("/petugas/login")
+        k.post(
+            "/petugas/login",
+            data={"csrf_token": csrf(k), "username": "adi_undiksha", "password": "salah"},
+        )
+
+    k_baru = buat_klien(app, ip="10.6.9.99")
+    k_baru.get("/petugas/login")
+    resp = k_baru.post(
+        "/petugas/login",
+        data={"csrf_token": csrf(k_baru), "username": "adi_undiksha", "password": "pawang123"},
+    )
+    assert resp.headers["Location"].endswith("/petugas/login")
+
+
+def test_auto_kompres_foto_dan_tolak_polyglot(app):
+    import io
+    from PIL import Image
+
+    # 1. File polyglot / rusak dengan header PNG palsu harus ditolak
+    k1 = buat_klien(app, ip="36.80.8.1")
+    polyglot = b"\x89PNG\r\n\x1a\n<script>alert(1)</script>"
+    resp_palsu = kirim_laporan(k1, foto=polyglot)
+    assert id_dari_redirect(resp_palsu) is None
+
+    # 2. Foto resolusi besar (2200x1600) otomatis diperkecil ke <= 1280px & dikompres
+    buf = io.BytesIO()
+    img_besar = Image.new("RGB", (2200, 1600), color=(40, 120, 90))
+    img_besar.save(buf, format="PNG")
+    raw_bytes = buf.getvalue()
+
+    k2 = buat_klien(app, ip="36.80.8.2")
+    id_ok = id_dari_redirect(kirim_laporan(k2, foto=raw_bytes))
+    assert id_ok is not None
+
+    from app import UPLOAD_DIR, database
+
+    with database.get_koneksi() as conn:
+        nama = conn.execute("SELECT foto_filename FROM laporan WHERE id = ?", (id_ok,)).fetchone()[0]
+    assert nama.endswith(".jpg")
+    hasil_path = UPLOAD_DIR / nama
+    with Image.open(hasil_path) as hasil_img:
+        assert max(hasil_img.size) <= 1280
+        assert hasil_img.format == "JPEG"
+    resp_foto = k2.get(f"/foto/{nama}")
+    assert resp_foto.status_code == 200
+    assert resp_foto.headers.get("Content-Type") == "image/jpeg"
+    assert resp_foto.headers.get("X-Content-Type-Options") == "nosniff"
+
+
+def test_gps_pelapor_di_luar_batas_ditolak(app):
+    k = buat_klien(app, ip="36.80.8.3")
+    id_lap = id_dari_redirect(kirim_laporan(k))
+    assert id_lap is not None
+    resp = k.post(
+        f"/api/status/{id_lap}/lokasi",
+        json={"lat": 35.6895, "lng": 139.6917},
+        headers={"X-CSRF-Token": csrf(k)},
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["error"] == "out_of_bounds"
+
+
+def test_live_tracking_gabungan_versi_dan_sqlite_wal(app):
+    from app import database
+
+    with database.get_koneksi() as conn:
+        mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        idx_names = {
+            r["name"]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index';").fetchall()
+        }
+    assert mode.lower() == "wal"
+    assert "idx_laporan_area_status" in idx_names
+
+    adi = login_pawang(app, "adi_undiksha", ip="10.9.9.12")
+    data = adi.get("/petugas/api/live-tracking").get_json()
+    assert "versi" in data
+    assert "pawang_tersedia" in data
+    assert "tugas_menunggu" in data
+
+
 # ---------- helper ----------
 
 

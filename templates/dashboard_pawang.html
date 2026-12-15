@@ -165,6 +165,8 @@
                                 <img
                                     src="{{ foto_url }}"
                                     alt="{{ t.lightbox_alt }} #{{ item.id }}"
+                                    loading="lazy"
+                                    decoding="async"
                                     onclick="bukaFotoPenuh('{{ foto_url }}')"
                                 >
                                 <button
@@ -189,6 +191,8 @@
                                         <img
                                             src="{{ foto_url }}"
                                             alt="{{ t.lightbox_alt }} #{{ item.id }} ({{ loop.index }})"
+                                            loading="lazy"
+                                            decoding="async"
                                             onclick="bukaFotoPenuh('{{ foto_url }}')"
                                         >
                                     </div>
@@ -613,29 +617,22 @@
     }
 
     let versiTerakhir = versiAwal;
-    const timerDash = setInterval(async () => {
-        try {
-            const resp = await fetch("{{ url_for('api_versi_dashboard') }}", {
-                headers: { Accept: "application/json" }
-            });
-            if (!resp.ok) return;
-            const d = await resp.json();
-
-            if (d.pawang_tersedia && Array.isArray(d.tugas_menunggu)) {
-                const tugasBaru = d.tugas_menunggu.find((t) => !seenTaskIds.has(t.id));
-                if (tugasBaru) {
-                    versiTerakhir = d.versi || versiTerakhir;
-                    tampilkanPopupTugas(tugasBaru, true);
-                    return;
-                }
+    function evaluasiUpdateDashboard(d) {
+        if (!d) return false;
+        if (d.pawang_tersedia && Array.isArray(d.tugas_menunggu)) {
+            const tugasBaru = d.tugas_menunggu.find((t) => !seenTaskIds.has(t.id));
+            if (tugasBaru) {
+                versiTerakhir = d.versi || versiTerakhir;
+                tampilkanPopupTugas(tugasBaru, true);
+                return false;
             }
-
-            if (d.versi && d.versi !== versiTerakhir && !(incomingDlg && incomingDlg.open)) {
-                clearInterval(timerDash);
-                window.location.reload();
-            }
-        } catch (err) {}
-    }, 4000);
+        }
+        if (d.versi && d.versi !== versiTerakhir && !(incomingDlg && incomingDlg.open)) {
+            window.location.reload();
+            return true;
+        }
+        return false;
+    }
 
     // ==========================================
     // PELACAKAN GPS LIVE PETUGAS (OTW REAL-TIME)
@@ -923,17 +920,31 @@
             }
         }
 
-        async function muatLiveTracking() {
+        let sedangMuatLive = false;
+        async function muatLiveTracking(paksa) {
+            if (sedangMuatLive) return;
+            if (!paksa && document.hidden) return;
+            sedangMuatLive = true;
             try {
                 const resp = await fetch(apiLiveTrackingUrl, { headers: { Accept: "application/json" } });
                 if (!resp.ok) return;
                 const data = await resp.json();
+                if (evaluasiUpdateDashboard(data)) {
+                    clearInterval(timerLive);
+                    return;
+                }
                 renderLiveData(data);
-            } catch (err) {}
+            } catch (err) {
+            } finally {
+                sedangMuatLive = false;
+            }
         }
 
-        muatLiveTracking();
-        setInterval(muatLiveTracking, 4000);
+        muatLiveTracking(true);
+        const timerLive = setInterval(() => muatLiveTracking(false), 5000);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) muatLiveTracking(true);
+        });
         setTimeout(() => pmap.invalidateSize(), 250);
     })();
 </script>

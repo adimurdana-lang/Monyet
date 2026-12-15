@@ -1,3 +1,5 @@
+import gzip
+import hashlib
 import os
 import re
 import secrets
@@ -38,6 +40,43 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or BASE_DIR / "instance").resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 DB_PATH = DATA_DIR / "database.db"
 POLA_NAMA_FOTO = re.compile(r"^[0-9a-f]{32}\.(jpg|jpeg|png|webp)$")
+MIME_FOTO = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+MIME_KOMPRES = {
+    "text/html",
+    "application/json",
+    "text/css",
+    "application/javascript",
+    "text/javascript",
+    "image/svg+xml",
+}
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "
+    "connect-src 'self' https://routing.openstreetmap.de; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "object-src 'none'"
+)
+
+
+def _hitung_versi_aset() -> str:
+    css_path = BASE_DIR / "static" / "css" / "style.css"
+    try:
+        return hashlib.sha256(css_path.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return "1"
+
+
+VERSI_ASET = _hitung_versi_aset()
 
 
 def _baca_secret_key() -> str:
@@ -80,23 +119,63 @@ app.secret_key = _baca_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 
 if PRODUKSI:
     app.config["SESSION_COOKIE_SECURE"] = True
-if os.environ.get("RENDER"):
+if (
+    os.environ.get("RENDER")
+    or os.environ.get("PYTHONANYWHERE_DOMAIN")
+    or os.environ.get("TRUST_PROXY") == "1"
+):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 @app.errorhandler(413)
 def file_terlalu_besar(_err):
-    flash("Ukuran foto terlalu besar (maksimal 10 MB).", "error")
+    flash("Ukuran foto terlalu besar. Coba unggah foto lebih kecil atau kurangi jumlah foto.", "error")
     return redirect(url_for("halaman_utama"))
 
 # Inisialisasi objek utama (OOP)
 database = Database(DB_PATH, password_awal_pawang=_password_awal_pawang())
 keamanan = ValidasiKeamanan(database)
 sistem = SistemPawang(database, keamanan, upload_dir=UPLOAD_DIR)
+app.teardown_appcontext(database.tutup_koneksi_request)
+
+
+@app.after_request
+def terapkan_header_dan_kompresi(resp):
+    """Menambahkan header keamanan HTTP, cache aset versi, dan kompresi Gzip ringan."""
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault(
+        "Permissions-Policy",
+        "geolocation=(self), camera=(self), microphone=(), payment=()",
+    )
+    resp.headers.setdefault("Content-Security-Policy", CSP_POLICY)
+    if PRODUKSI:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    if request.endpoint == "static" and request.args.get("v"):
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+
+    if (
+        200 <= resp.status_code < 300
+        and not resp.direct_passthrough
+        and "Content-Encoding" not in resp.headers
+        and resp.mimetype in MIME_KOMPRES
+        and "gzip" in request.headers.get("Accept-Encoding", "").lower()
+    ):
+        data = resp.get_data()
+        if len(data) >= 1024:
+            compressed = gzip.compress(data, compresslevel=5)
+            if len(compressed) < len(data):
+                resp.set_data(compressed)
+                resp.headers["Content-Encoding"] = "gzip"
+                resp.headers["Content-Length"] = str(len(compressed))
+                resp.vary.add("Accept-Encoding")
+    return resp
 
 if PRODUKSI and database.akun_masih_password_demo():
     print(
@@ -154,6 +233,7 @@ def suntik_global_template():
         "last_laporan_id": last_id,
         "lang": lang,
         "t": ambil_teks(lang),
+        "asset_v": VERSI_ASET,
         "opt_label": lambda val: terjemahkan_nilai(val, lang),
     }
 
@@ -165,11 +245,17 @@ def ganti_bahasa(kode: str):
         session["lang"] = kode
     ref = request.referrer or ""
     parsed = urlparse(ref)
-    if parsed.path and parsed.path.startswith("/") and (
-        not parsed.netloc or parsed.netloc == request.host
+    if (
+        parsed.path
+        and parsed.path.startswith("/")
+        and not parsed.path.startswith("//")
+        and "\\" not in parsed.path
+        and (not parsed.netloc or parsed.netloc == request.host)
     ):
         tujuan = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-        return redirect(tujuan)
+        cek = urlparse(tujuan)
+        if not cek.scheme and not cek.netloc:
+            return redirect(tujuan)
     return redirect(url_for("halaman_utama"))
 
 
@@ -514,6 +600,8 @@ def api_update_lokasi_pelapor(laporan_id: int):
     hasil = sistem.perbarui_lokasi_pelapor(laporan_id, lokasi)
     if not hasil:
         return jsonify({"ok": False, "error": "not_active"}), 404
+    if not hasil.get("ok"):
+        return jsonify(hasil), 400
     return jsonify(hasil)
 
 
@@ -525,8 +613,15 @@ def foto_laporan(nama: str):
     laporan_saya = [x for x in session.get("laporan_saya", []) if isinstance(x, int)]
     if not sistem.foto_boleh_dilihat(nama, laporan_saya, ambil_pawang_aktif()):
         abort(404)
-    resp = send_from_directory(UPLOAD_DIR, nama)
-    resp.headers["Cache-Control"] = "private, no-store"
+    ext = Path(nama).suffix.lower()
+    resp = send_from_directory(
+        UPLOAD_DIR,
+        nama,
+        mimetype=MIME_FOTO.get(ext, "application/octet-stream"),
+        conditional=True,
+    )
+    resp.headers["Cache-Control"] = "private, max-age=300, must-revalidate"
+    resp.headers["Content-Disposition"] = "inline"
     return resp
 
 
@@ -571,21 +666,26 @@ def login_pawang():
             return redirect(url_for("login_pawang"))
 
         ip_klien = ambil_ip_klien()
-        boleh_login, pesan_kunci = keamanan.cek_kunci_login(ip_klien)
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        boleh_login, pesan_kunci = keamanan.cek_kunci_login(ip_klien, username)
         if not boleh_login:
             flash(pesan_kunci, "error")
             return redirect(url_for("login_pawang"))
 
-        username = request.form.get("username", "")
-        password = request.form.get("password", "")
         pawang = sistem.login_pawang(username, password)
         if not pawang:
-            keamanan.catat_gagal_login(ip_klien)
+            keamanan.catat_gagal_login(ip_klien, username)
             flash("Username atau password tidak cocok.", "error")
             return redirect(url_for("login_pawang"))
 
-        keamanan.reset_gagal_login(ip_klien)
+        keamanan.reset_gagal_login(ip_klien, username)
+        bahasa_aktif = ambil_bahasa()
+        session.clear()
+        session["lang"] = bahasa_aktif
         session["pawang_id"] = pawang.id
+        session["csrf_token"] = keamanan.buat_csrf_token()
+        session.permanent = True
         flash(f"Masuk sebagai {pawang.nama}", "sukses")
         return redirect(url_for("dashboard_pawang"))
 
@@ -596,6 +696,7 @@ def login_pawang():
 def logout_pawang():
     if csrf_valid():
         pid = session.pop("pawang_id", None)
+        session["csrf_token"] = keamanan.buat_csrf_token()
         if pid:
             sistem.matikan_gps_pawang(pid)
     return redirect(url_for("login_pawang"))
@@ -677,14 +778,23 @@ def api_update_lokasi_pawang():
 
 @app.route("/petugas/api/live-tracking")
 def api_live_tracking_pawang():
-    """Mengembalikan posisi live petugas & seluruh laporan aktif di areanya untuk peta live dashboard."""
+    """Mengembalikan posisi live petugas, laporan aktif, & versi dashboard dalam 1 request ringan."""
     pawang = ambil_pawang_aktif()
     if not pawang:
         return jsonify({"error": "unauthorized"}), 401
     lang = ambil_bahasa()
     daftar = sistem.ambil_laporan_untuk_pawang(pawang)
+    sedang_bertugas = any(
+        item["status"] == Laporan.STATUS_DIPROSES and item["id_pawang"] == pawang.id
+        for item in daftar
+    )
+    pawang_siap = pawang.is_tersedia() and not sedang_bertugas
+    tugas_menunggu = _ringkas_tugas_menunggu(pawang, daftar, lang) if pawang_siap else []
     return jsonify(
         {
+            "versi": sistem.versi_dashboard(pawang),
+            "pawang_tersedia": pawang_siap,
+            "tugas_menunggu": tugas_menunggu,
             "pawang": {
                 "id": pawang.id,
                 "nama": pawang.nama,

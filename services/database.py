@@ -1,5 +1,7 @@
+from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
+from flask import g, has_request_context
 from werkzeug.security import check_password_hash, generate_password_hash
 
 PASSWORD_DEMO = "pawang123"
@@ -30,18 +32,60 @@ class Database:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._inisialisasi_tabel()
         self._migrasi_kolom()
+        self._inisialisasi_indeks()
         self._bersihkan_pawang_lama()
         if password_awal_pawang:
             self._isi_data_awal_pawang(password_awal_pawang)
 
-    def get_koneksi(self) -> sqlite3.Connection:
+    def _buka_koneksi_baru(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA cache_size = -4000;")
         return conn
+
+    @contextmanager
+    def get_koneksi(self):
+        """
+        Mengembalikan koneksi SQLite yang otomatis commit/rollback.
+        Di dalam request Flask, 1 koneksi dipakai ulang sepanjang request lalu ditutup
+        saat teardown agar hemat CPU/IO di server spesifikasi rendah.
+        """
+        if has_request_context():
+            conn = getattr(g, "_sipawang_db_conn", None)
+            if conn is None:
+                conn = self._buka_koneksi_baru()
+                g._sipawang_db_conn = conn
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            return
+
+        conn = self._buka_koneksi_baru()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def tutup_koneksi_request(_exc=None) -> None:
+        conn = g.pop("_sipawang_db_conn", None)
+        if conn is not None:
+            conn.close()
 
     def _inisialisasi_tabel(self) -> None:
         with self.get_koneksi() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS pawang (
@@ -132,6 +176,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS gagal_login (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ip_address TEXT NOT NULL,
+                    username TEXT DEFAULT '',
                     created_at TEXT NOT NULL
                 );
                 """
@@ -152,6 +197,7 @@ class Database:
             ],
             "riwayat_batal": [("perangkat_id", "TEXT")],
             "blokir_ip": [("perangkat_id", "TEXT"), ("area_wisata", "TEXT")],
+            "gagal_login": [("username", "TEXT DEFAULT ''")],
         }
         with self.get_koneksi() as conn:
             for tabel, daftar in kolom_baru.items():
@@ -159,6 +205,27 @@ class Database:
                 for nama, tipe in daftar:
                     if nama not in ada:
                         conn.execute(f"ALTER TABLE {tabel} ADD COLUMN {nama} {tipe};")
+
+    def _inisialisasi_indeks(self) -> None:
+        """Indeks SQLite agar polling dashboard, geofencing, dan cek keamanan tetap cepat."""
+        indeks = (
+            "CREATE INDEX IF NOT EXISTS idx_pawang_area_status ON pawang(area_tugas, status);",
+            "CREATE INDEX IF NOT EXISTS idx_laporan_area_status ON laporan(area_wisata, status, id DESC);",
+            "CREATE INDEX IF NOT EXISTS idx_laporan_perangkat_status ON laporan(perangkat_id, status);",
+            "CREATE INDEX IF NOT EXISTS idx_laporan_ip_status ON laporan(ip_pelapor, status);",
+            "CREATE INDEX IF NOT EXISTS idx_laporan_pawang_status ON laporan(id_pawang, status);",
+            "CREATE INDEX IF NOT EXISTS idx_blokir_aktif ON blokir_ip(blocked_until, perangkat_id, ip_address);",
+            "CREATE INDEX IF NOT EXISTS idx_blokir_area ON blokir_ip(area_wisata, blocked_until);",
+            "CREATE INDEX IF NOT EXISTS idx_log_selesai_area ON log_selesai(area_wisata, id DESC);",
+            "CREATE INDEX IF NOT EXISTS idx_log_selesai_lap ON log_selesai(laporan_id);",
+            "CREATE INDEX IF NOT EXISTS idx_log_selesai_perangkat ON log_selesai(perangkat_id, id DESC);",
+            "CREATE INDEX IF NOT EXISTS idx_riwayat_batal_perangkat ON riwayat_batal(perangkat_id, created_at);",
+            "CREATE INDEX IF NOT EXISTS idx_gagal_login_ip ON gagal_login(ip_address, created_at);",
+            "CREATE INDEX IF NOT EXISTS idx_gagal_login_user ON gagal_login(username, created_at);",
+        )
+        with self.get_koneksi() as conn:
+            for sql in indeks:
+                conn.execute(sql)
 
     def _bersihkan_pawang_lama(self) -> None:
         """Menghapus akun pawang Undiksha lama yang digantikan oleh Adi Murdana (adi_undiksha)."""

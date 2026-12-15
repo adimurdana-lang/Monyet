@@ -239,7 +239,7 @@ class SistemPawang:
         with self._db.get_koneksi() as conn:
             row = conn.execute(
                 """
-                SELECT l.id, l.status, l.updated_at, l.id_pawang,
+                SELECT l.id, l.area_wisata, l.status, l.updated_at, l.id_pawang,
                        p.lat AS pawang_lat, p.lng AS pawang_lng,
                        p.gps_updated_at AS pawang_gps_updated_at
                 FROM laporan l
@@ -250,6 +250,12 @@ class SistemPawang:
             ).fetchone()
             if not row:
                 return None
+
+            info_area = self._keamanan.AREA_WISATA.get(row["area_wisata"])
+            if info_area:
+                batas_jarak = max(info_area["radius_meter"] * 5.0, 5000.0)
+                if lokasi.hitung_jarak_ke(info_area["pusat"]) > batas_jarak:
+                    return {"ok": False, "error": "out_of_bounds"}
 
             waktu = sekarang_iso()
             jarak_baru = None

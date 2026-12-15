@@ -14,6 +14,8 @@ class Lokasi:
     def __init__(self, lat: float, lng: float):
         lat = float(lat)
         lng = float(lng)
+        if not (math.isfinite(lat) and math.isfinite(lng)):
+            raise ValueError("Koordinat GPS tidak valid.")
         if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lng <= 180.0):
             raise ValueError("Koordinat GPS tidak valid.")
         self._lat = lat

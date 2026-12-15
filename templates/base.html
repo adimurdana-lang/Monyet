@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
     {% block head_extra %}{% endblock %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v) }}">
 </head>
 <body>
     {% set is_login_page = request.endpoint == 'login_pawang' %}
@@ -94,7 +94,8 @@
             const btnClose = document.getElementById("btn-close-lightbox");
 
             window.bukaFotoPenuh = function (src) {
-                if (!lightbox || !lightboxImg || !src) return;
+                if (!lightbox || !lightboxImg || typeof src !== "string") return;
+                if (!src.startsWith("/foto/") && !src.startsWith("blob:")) return;
                 lightboxImg.src = src;
                 if (typeof lightbox.showModal === "function") {
                     lightbox.showModal();
