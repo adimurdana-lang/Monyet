@@ -1360,17 +1360,16 @@ dd {
     color: var(--ink);
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
     white-space: nowrap;
-    animation: label-fade-in 260ms var(--ease) both;
+    pointer-events: none;
+    animation: label-fade-in 220ms var(--ease);
 }
 
 @keyframes label-fade-in {
     from {
         opacity: 0;
-        transform: translateY(3px);
     }
     to {
         opacity: 1;
-        transform: translateY(0);
     }
 }
 
@@ -2450,6 +2449,58 @@ dd {
     margin-top: 10px;
 }
 
+.sr-only-file {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.photo-action-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.photo-action-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 12px;
+    border-radius: 14px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.photo-action-btn.is-camera {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+}
+
+.photo-action-btn:hover {
+    opacity: 0.92;
+}
+
+.photo-formats-sub {
+    margin: 8px 0 0;
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
 .photo-thumb-item {
     position: relative;
     border-radius: 12px;
@@ -2526,6 +2577,43 @@ dd {
     overflow-x: auto;
     border-top: 1px solid var(--border);
     background: var(--surface);
+}
+
+.pawang-live-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--canvas);
+    font-size: 12px;
+}
+
+.legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.legend-dot.is-pawang {
+    background: var(--accent);
+}
+
+.legend-dot.is-user {
+    background: #2563eb;
 }
 
 .live-tab-btn {

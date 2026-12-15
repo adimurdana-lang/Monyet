@@ -104,6 +104,16 @@
             <span class="mono-tag" id="pawang-live-badge">{{ t.auto_tag }}</span>
         </div>
         <div id="pawang-live-map" class="pawang-live-map"></div>
+        <div class="pawang-live-legend" id="pawang-live-legend">
+            <span class="legend-pill">
+                <i class="legend-dot is-pawang" aria-hidden="true"></i>
+                <span>{{ t.live_map_you }}</span>
+            </span>
+            <span class="legend-pill" id="legend-pelapor-pill" hidden>
+                <i class="legend-dot is-user" aria-hidden="true"></i>
+                <span id="legend-pelapor-text">-</span>
+            </span>
+        </div>
         <div class="pawang-live-tabs" id="pawang-live-tabs" hidden></div>
     </section>
 
@@ -771,11 +781,13 @@
             .bindTooltip(TXT.live_map_you, {
                 permanent: true,
                 direction: "top",
-                offset: [0, -10],
+                offset: [0, -14],
                 className: "map-label is-nearest"
             })
             .addTo(pmap);
 
+        const legendPelaporPill = document.getElementById("legend-pelapor-pill");
+        const legendPelaporText = document.getElementById("legend-pelapor-text");
         let selectedLapId = null;
         let firstFitDone = false;
         let lastRouteKey = "";
@@ -828,8 +840,10 @@
                 lastRouteKey = "";
                 if (liveSub) liveSub.textContent = TXT.live_map_waiting;
                 if (liveTabs) liveTabs.hidden = true;
+                if (legendPelaporPill) legendPelaporPill.hidden = true;
                 if (!firstFitDone && Number.isFinite(pLat) && Number.isFinite(pLng)) {
-                    pmap.setView([pLat, pLng], 17);
+                    pmap.invalidateSize();
+                    pmap.setView([pLat, pLng], 18);
                     firstFitDone = true;
                 }
                 return;
@@ -867,7 +881,7 @@
                     .bindTooltip(`${item.nama_pelapor} · ${item.jarak_meter} m`, {
                         permanent: isSel,
                         direction: "bottom",
-                        offset: [0, 10],
+                        offset: [0, 14],
                         className: "map-label is-user"
                     })
                     .addTo(reporterLayer);
@@ -893,12 +907,17 @@
                     .replace("{d}", target.jarak_meter)
                     .replace("{m}", target.eta_menit);
             }
+            if (legendPelaporPill && legendPelaporText) {
+                legendPelaporPill.hidden = false;
+                legendPelaporText.textContent = `${target.nama_pelapor} · ${target.jarak_meter} m · ${TXT.eta_min_short_fmt.replace("{m}", target.eta_menit)}`;
+            }
 
             if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
                 gambarRuteKePelapor(pLat, pLng, target.lat, target.lng);
                 if (!firstFitDone) {
+                    pmap.invalidateSize();
                     const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
-                    pmap.fitBounds(b, { padding: [46, 46], maxZoom: 18 });
+                    pmap.fitBounds(b, { padding: [54, 54], maxZoom: 18 });
                     firstFitDone = true;
                 }
             }
