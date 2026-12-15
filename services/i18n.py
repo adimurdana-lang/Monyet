@@ -298,6 +298,9 @@ TEXTS = {
         "vib_ready": "Getar aktif",
         "btn_open_camera": "Buka Kamera",
         "btn_pick_gallery": "Pilih dari Galeri",
+        "loc_group_duty_post": "Pos Jaga Petugas",
+        "gps_pawang_sim_fmt": "Simulasi aktif: {label} ({coord}) · ketuk peta untuk geser posisi",
+        "gps_pawang_sim_pin": "Titik Peta",
     },
     "en": {
         # Global & Nav
@@ -550,6 +553,9 @@ TEXTS = {
         "vib_ready": "Vibrate ready",
         "btn_open_camera": "Open Camera",
         "btn_pick_gallery": "Choose Gallery",
+        "loc_group_duty_post": "Handler Duty Post",
+        "gps_pawang_sim_fmt": "Simulation active: {label} ({coord}) · tap map to move pin",
+        "gps_pawang_sim_pin": "Map Pin",
     },
 }
 

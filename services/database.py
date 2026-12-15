@@ -255,6 +255,15 @@ class Database:
                 ],
             )
 
+    @staticmethod
+    def koordinat_pos_awal(username: str) -> tuple[float, float] | None:
+        """Mengembalikan koordinat pos jaga bawaan petugas untuk fitur simulasi lokasi."""
+        u = (username or "").strip().lower()
+        for _nama, uname, _area, _pos, lat, lng in DATA_PAWANG_AWAL:
+            if uname == u:
+                return (lat, lng)
+        return None
+
     def akun_masih_password_demo(self) -> list[str]:
         """Daftar username yang masih memakai password demo publik."""
         with self.get_koneksi() as conn:

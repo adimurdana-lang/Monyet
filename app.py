@@ -743,6 +743,10 @@ def dashboard_pawang():
     lang = ambil_bahasa()
     tugas_menunggu = _ringkas_tugas_menunggu(pawang, daftar_laporan, lang) if pawang_siap else []
     versi = sistem.versi_dashboard(pawang)
+    pos_awal = database.koordinat_pos_awal(pawang.username) or (
+        pawang.posisi.lat,
+        pawang.posisi.lng,
+    )
     return render_template(
         "dashboard_pawang.html",
         pawang=pawang,
@@ -754,6 +758,8 @@ def dashboard_pawang():
         pawang_siap=pawang_siap,
         tugas_menunggu=tugas_menunggu,
         versi=versi,
+        preset_simulasi=keamanan.PRESET_SIMULASI,
+        pos_awal=pos_awal,
     )
 
 

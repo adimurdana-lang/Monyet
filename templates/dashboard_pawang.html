@@ -72,7 +72,79 @@
                 </div>
                 <div class="gps-btn-row">
                     <button type="button" id="btn-test-vib" class="btn-gps-mini">{{ t.btn_test_vib }}</button>
-                    <button type="button" id="btn-pawang-gps" class="btn-gps-mini">{{ t.gps_pawang_btn }}</button>
+                </div>
+            </div>
+
+            <div class="location-controls pawang-loc-controls">
+                <button type="button" id="btn-pawang-gps" class="btn-gps-primary">
+                    <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                    </svg>
+                    <span>{{ t.btn_gps_full }}</span>
+                </button>
+
+                <div class="location-select-wrap">
+                    <select id="select-lokasi-pawang" class="form-select" aria-label="{{ t.loc_group_aria }}">
+                        <option value="">{{ t.ph_select_loc }}</option>
+                        <optgroup label="{{ t.loc_group_duty_post }}">
+                            <option
+                                value="pos_awal"
+                                data-lat="{{ pos_awal[0] }}"
+                                data-lng="{{ pos_awal[1] }}"
+                                data-label="{{ pawang.pos_jaga }}"
+                            >{{ pawang.pos_jaga }}</option>
+                        </optgroup>
+                        {% set grup_area = [
+                            ('uluwatu', t.loc_group_uluwatu, ('uluwatu_pura', 'uluwatu_parkir')),
+                            ('sangeh', t.loc_group_sangeh, ('sangeh_pura', 'sangeh_gerbang')),
+                            ('undiksha', t.loc_group_undiksha, ('undiksha_auditorium', 'undiksha_pegok')),
+                        ] %}
+                        {% for kode_a, judul_a, kunci_a in grup_area %}
+                            {% if kode_a == pawang.area_tugas %}
+                                <optgroup label="{{ judul_a }}">
+                                    {% for key in kunci_a %}
+                                        {% if key in preset_simulasi %}
+                                            {% set item = preset_simulasi[key] %}
+                                            <option
+                                                value="{{ key }}"
+                                                data-lat="{{ item.lat }}"
+                                                data-lng="{{ item.lng }}"
+                                                data-label="{{ opt_label(item.label) }}"
+                                            >{{ opt_label(item.label) }}</option>
+                                        {% endif %}
+                                    {% endfor %}
+                                </optgroup>
+                            {% endif %}
+                        {% endfor %}
+                        {% for kode_a, judul_a, kunci_a in grup_area %}
+                            {% if kode_a != pawang.area_tugas %}
+                                <optgroup label="{{ judul_a }}">
+                                    {% for key in kunci_a %}
+                                        {% if key in preset_simulasi %}
+                                            {% set item = preset_simulasi[key] %}
+                                            <option
+                                                value="{{ key }}"
+                                                data-lat="{{ item.lat }}"
+                                                data-lng="{{ item.lng }}"
+                                                data-label="{{ opt_label(item.label) }}"
+                                            >{{ opt_label(item.label) }}</option>
+                                        {% endif %}
+                                    {% endfor %}
+                                </optgroup>
+                            {% endif %}
+                        {% endfor %}
+                        {% if 'luar_area' in preset_simulasi %}
+                            {% set item = preset_simulasi['luar_area'] %}
+                            <optgroup label="{{ t.loc_group_outside }}">
+                                <option
+                                    value="luar_area"
+                                    data-lat="{{ item.lat }}"
+                                    data-lng="{{ item.lng }}"
+                                    data-label="{{ opt_label(item.label) }}"
+                                >{{ opt_label(item.label) }}</option>
+                            </optgroup>
+                        {% endif %}
+                    </select>
                 </div>
             </div>
         </section>
@@ -424,7 +496,10 @@
         live_map_waiting: {{ t.live_map_waiting|tojson }},
         live_map_tracking_fmt: {{ t.live_map_tracking_fmt|tojson }},
         live_map_you: {{ t.live_map_you|tojson }},
-        vib_ready: {{ t.vib_ready|tojson }}
+        vib_ready: {{ t.vib_ready|tojson }},
+        loc_group_duty_post: {{ t.loc_group_duty_post|tojson }},
+        gps_pawang_sim_fmt: {{ t.gps_pawang_sim_fmt|tojson }},
+        gps_pawang_sim_pin: {{ t.gps_pawang_sim_pin|tojson }}
     };
     const csrfTokenDash = {{ csrf_token|tojson }};
     const apiLokasiPawangUrl = {{ url_for('api_update_lokasi_pawang')|tojson }};
@@ -436,6 +511,28 @@
     const pawangSiapAwal = {{ pawang_siap|tojson }};
     const tugasMenungguAwal = {{ tugas_menunggu|tojson }};
     const seenStorageKey = `sipawang_seen_tasks_${pawangId}`;
+    const simStorageKey = `sipawang_sim_pawang_${pawangId}`;
+
+    let kanalSync = null;
+    try {
+        if (typeof BroadcastChannel === "function") {
+            kanalSync = new BroadcastChannel("sipawang_sync");
+        }
+    } catch (err) {}
+
+    function siarkanSync() {
+        if (!kanalSync) return;
+        try {
+            kanalSync.postMessage({ type: "sync", ts: Date.now() });
+        } catch (err) {}
+    }
+
+    document.addEventListener("submit", (e) => {
+        const form = e.target;
+        if (form && form.action && (form.action.includes("/petugas/aksi/") || form.action.includes("/petugas/status-diri"))) {
+            siarkanSync();
+        }
+    });
 
     const incomingDlg = document.getElementById("incoming-task-dialog");
     const incomingCard = document.getElementById("incoming-modal-card");
@@ -635,18 +732,172 @@
     }
 
     // ==========================================
-    // PELACAKAN GPS LIVE PETUGAS (OTW REAL-TIME)
+    // PELACAKAN GPS LIVE & SIMULASI LOKASI PETUGAS
     // ==========================================
     (function initPawangGps() {
         const gpsBar = document.getElementById("pawang-gps-bar");
         const gpsText = document.getElementById("pawang-gps-text");
         const btnGps = document.getElementById("btn-pawang-gps");
+        const selectLokasi = document.getElementById("select-lokasi-pawang");
         if (!gpsBar || !gpsText) return;
 
         let lastSentLat = null;
         let lastSentLng = null;
         let lastSentMs = 0;
         let watchId = null;
+        let customSelectRef = null;
+        window._modeSimulasiPawang = false;
+
+        function refreshCustomSelectPawang() {
+            if (!customSelectRef || !selectLokasi) return;
+            const { wrap, valueEl, menu } = customSelectRef;
+            const selectedOpt = selectLokasi.options[selectLokasi.selectedIndex];
+            const hasVal = Boolean(selectLokasi.value);
+            wrap.classList.toggle("is-placeholder", !hasVal);
+            valueEl.textContent = selectedOpt ? selectedOpt.textContent : "";
+            menu.querySelectorAll(".cselect-option").forEach((btn) => {
+                const isSel = btn.dataset.value === selectLokasi.value;
+                btn.classList.toggle("is-selected", isSel);
+                btn.setAttribute("aria-selected", String(isSel));
+            });
+        }
+
+        function initCustomSelectPawang() {
+            if (!selectLokasi) return;
+            const wrap = document.createElement("div");
+            wrap.className = "cselect";
+            selectLokasi.parentNode.insertBefore(wrap, selectLokasi);
+            wrap.appendChild(selectLokasi);
+            selectLokasi.classList.add("cselect-native");
+            selectLokasi.setAttribute("tabindex", "-1");
+            selectLokasi.setAttribute("aria-hidden", "true");
+
+            const trigger = document.createElement("button");
+            trigger.type = "button";
+            trigger.className = "cselect-trigger";
+            trigger.setAttribute("aria-haspopup", "listbox");
+            trigger.setAttribute("aria-expanded", "false");
+            if (selectLokasi.getAttribute("aria-label")) {
+                trigger.setAttribute("aria-label", selectLokasi.getAttribute("aria-label"));
+            }
+
+            const triggerMain = document.createElement("span");
+            triggerMain.className = "cselect-trigger-main";
+            const valueEl = document.createElement("span");
+            valueEl.className = "cselect-value";
+            triggerMain.appendChild(valueEl);
+
+            const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            chev.setAttribute("viewBox", "0 0 24 24");
+            chev.setAttribute("fill", "none");
+            chev.setAttribute("stroke", "currentColor");
+            chev.setAttribute("stroke-width", "2");
+            chev.setAttribute("stroke-linecap", "round");
+            chev.setAttribute("stroke-linejoin", "round");
+            chev.setAttribute("aria-hidden", "true");
+            chev.classList.add("cselect-chevron");
+            const chevPoly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+            chevPoly.setAttribute("points", "6 9 12 15 18 9");
+            chev.appendChild(chevPoly);
+
+            trigger.appendChild(triggerMain);
+            trigger.appendChild(chev);
+
+            const menu = document.createElement("div");
+            menu.className = "cselect-menu";
+            menu.setAttribute("role", "listbox");
+            menu.setAttribute("aria-hidden", "true");
+
+            const closeMenu = () => {
+                wrap.classList.remove("is-open", "open-up");
+                trigger.setAttribute("aria-expanded", "false");
+                menu.setAttribute("aria-hidden", "true");
+            };
+
+            const appendOpt = (opt) => {
+                if (!opt.value) return;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "cselect-option";
+                btn.setAttribute("role", "option");
+                btn.dataset.value = opt.value;
+                btn.setAttribute("aria-selected", String(opt.value === selectLokasi.value));
+
+                const lblWrap = document.createElement("span");
+                lblWrap.className = "cselect-option-label";
+                const txt = document.createElement("span");
+                txt.textContent = opt.textContent;
+                lblWrap.appendChild(txt);
+
+                const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                check.setAttribute("viewBox", "0 0 24 24");
+                check.setAttribute("fill", "none");
+                check.setAttribute("stroke", "currentColor");
+                check.setAttribute("stroke-width", "2.4");
+                check.setAttribute("stroke-linecap", "round");
+                check.setAttribute("stroke-linejoin", "round");
+                check.setAttribute("aria-hidden", "true");
+                check.classList.add("cselect-check");
+                const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+                poly.setAttribute("points", "20 6 9 17 4 12");
+                check.appendChild(poly);
+
+                btn.appendChild(lblWrap);
+                btn.appendChild(check);
+                btn.addEventListener("click", () => {
+                    selectLokasi.value = opt.value;
+                    refreshCustomSelectPawang();
+                    closeMenu();
+                    trigger.focus();
+                    selectLokasi.dispatchEvent(new Event("change", { bubbles: true }));
+                });
+                menu.appendChild(btn);
+            };
+
+            Array.from(selectLokasi.children).forEach((child) => {
+                if (child.tagName === "OPTGROUP") {
+                    const grp = document.createElement("div");
+                    grp.className = "cselect-group-label";
+                    grp.textContent = child.label;
+                    menu.appendChild(grp);
+                    Array.from(child.children).forEach((opt) => {
+                        if (opt.tagName === "OPTION") appendOpt(opt);
+                    });
+                } else if (child.tagName === "OPTION") {
+                    appendOpt(child);
+                }
+            });
+
+            wrap.appendChild(trigger);
+            wrap.appendChild(menu);
+            customSelectRef = { wrap, trigger, valueEl, menu };
+            refreshCustomSelectPawang();
+
+            trigger.addEventListener("click", (e) => {
+                e.stopPropagation();
+                if (wrap.classList.contains("is-open")) {
+                    closeMenu();
+                    return;
+                }
+                const rect = trigger.getBoundingClientRect();
+                const spaceBelow = window.innerHeight - rect.bottom;
+                const spaceAbove = rect.top;
+                wrap.classList.toggle("open-up", spaceBelow < 240 && spaceAbove > spaceBelow);
+                wrap.classList.add("is-open");
+                trigger.setAttribute("aria-expanded", "true");
+                menu.setAttribute("aria-hidden", "false");
+            });
+
+            document.addEventListener("click", (e) => {
+                if (!wrap.contains(e.target)) closeMenu();
+            });
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape" && wrap.classList.contains("is-open")) {
+                    closeMenu();
+                    trigger.focus();
+                }
+            });
+        }
 
         function jarakMeter(lat1, lng1, lat2, lng2) {
             const R = 6371000;
@@ -672,7 +923,7 @@
             });
         }
 
-        async function kirimLokasiPawang(lat, lng, force) {
+        async function kirimLokasiPawang(lat, lng, force, simLabel) {
             const now = Date.now();
             if (!force && lastSentLat !== null && lastSentLng !== null) {
                 const moved = jarakMeter(lastSentLat, lastSentLng, lat, lng);
@@ -697,45 +948,152 @@
                 const res = await resp.json();
                 gpsBar.classList.remove("is-err");
                 gpsBar.classList.add("is-live");
-                gpsText.textContent = res.dalam_area
-                    ? `${TXT.gps_pawang_active} (${lat.toFixed(4)}, ${lng.toFixed(4)})`
-                    : `${TXT.gps_pawang_outside} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+                const coordStr = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+                if (simLabel) {
+                    gpsText.textContent = TXT.gps_pawang_sim_fmt
+                        .replace("{label}", simLabel)
+                        .replace("{coord}", coordStr);
+                } else {
+                    gpsText.textContent = res.dalam_area
+                        ? `${TXT.gps_pawang_active} (${coordStr})`
+                        : `${TXT.gps_pawang_outside} (${coordStr})`;
+                }
+                siarkanSync();
+                if (typeof window._refreshLivePawang === "function") {
+                    window._refreshLivePawang();
+                }
             } catch (err) {}
         }
 
+        function hentikanWatchGps() {
+            if (watchId !== null && navigator.geolocation) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+        }
+
         function onGpsError() {
+            if (window._modeSimulasiPawang) return;
             gpsBar.classList.remove("is-live");
             gpsBar.classList.add("is-err");
             gpsText.textContent = TXT.gps_pawang_denied;
         }
 
-        function mulaiWatch(forceFirst) {
+        function mulaiWatch() {
+            if (window._modeSimulasiPawang) return;
             if (!navigator.geolocation) {
                 gpsBar.classList.add("is-err");
                 gpsText.textContent = TXT.gps_pawang_unsup;
                 return;
             }
+            if (btnGps) btnGps.classList.add("is-active");
             gpsBar.classList.remove("is-err");
             gpsText.textContent = TXT.gps_pawang_asking;
             navigator.geolocation.getCurrentPosition(
-                (pos) => kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, true),
+                (pos) => {
+                    if (!window._modeSimulasiPawang) {
+                        kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, true, null);
+                    }
+                },
                 onGpsError,
                 { enableHighAccuracy: true, timeout: 12000, maximumAge: 3000 }
             );
-            if (watchId !== null) {
-                navigator.geolocation.clearWatch(watchId);
-            }
+            hentikanWatchGps();
             watchId = navigator.geolocation.watchPosition(
-                (pos) => kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, false),
+                (pos) => {
+                    if (!window._modeSimulasiPawang) {
+                        kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, false, null);
+                    }
+                },
                 () => {},
                 { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
             );
         }
 
-        if (btnGps) {
-            btnGps.addEventListener("click", () => mulaiWatch(true));
+        function terapkanSimulasiPawang(lat, lng, label, key, simpan) {
+            const numLat = Number(lat);
+            const numLng = Number(lng);
+            if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) return;
+            hentikanWatchGps();
+            window._modeSimulasiPawang = true;
+            if (btnGps) btnGps.classList.remove("is-active");
+
+            if (simpan !== false) {
+                try {
+                    sessionStorage.setItem(
+                        simStorageKey,
+                        JSON.stringify({ key: key || "", lat: numLat, lng: numLng, label })
+                    );
+                } catch (err) {}
+            }
+            if (typeof window._setPawangMapPos === "function") {
+                window._setPawangMapPos(numLat, numLng, true);
+            }
+            kirimLokasiPawang(numLat, numLng, true, label);
         }
-        mulaiWatch(true);
+
+        window._terapkanSimulasiPawang = terapkanSimulasiPawang;
+
+        initCustomSelectPawang();
+
+        if (selectLokasi) {
+            selectLokasi.addEventListener("change", () => {
+                const opt = selectLokasi.options[selectLokasi.selectedIndex];
+                if (!opt || !selectLokasi.value) return;
+                terapkanSimulasiPawang(
+                    opt.dataset.lat,
+                    opt.dataset.lng,
+                    opt.dataset.label || opt.textContent,
+                    selectLokasi.value,
+                    true
+                );
+            });
+        }
+
+        if (btnGps) {
+            btnGps.addEventListener("click", () => {
+                window._modeSimulasiPawang = false;
+                try {
+                    sessionStorage.removeItem(simStorageKey);
+                } catch (err) {}
+                if (selectLokasi) {
+                    selectLokasi.value = "";
+                    refreshCustomSelectPawang();
+                }
+                mulaiWatch();
+            });
+        }
+
+        let simTersimpan = null;
+        try {
+            const raw = sessionStorage.getItem(simStorageKey);
+            if (raw) simTersimpan = JSON.parse(raw);
+        } catch (err) {}
+
+        if (
+            simTersimpan &&
+            Number.isFinite(Number(simTersimpan.lat)) &&
+            Number.isFinite(Number(simTersimpan.lng))
+        ) {
+            if (selectLokasi && simTersimpan.key) {
+                const ada = Array.from(selectLokasi.options).some((o) => o.value === simTersimpan.key);
+                if (ada) {
+                    selectLokasi.value = simTersimpan.key;
+                    refreshCustomSelectPawang();
+                }
+            }
+            setTimeout(() => {
+                terapkanSimulasiPawang(
+                    simTersimpan.lat,
+                    simTersimpan.lng,
+                    simTersimpan.label || TXT.gps_pawang_sim_pin,
+                    simTersimpan.key || "",
+                    false
+                );
+            }, 40);
+        } else {
+            mulaiWatch();
+        }
     })();
 
     // ==========================================
@@ -940,11 +1298,40 @@
             }
         }
 
+        window._setPawangMapPos = (lat, lng, pan) => {
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+            pawangMarker.setLatLng([lat, lng]);
+            lastRouteKey = "";
+            if (pan) {
+                firstFitDone = false;
+                pmap.panTo([lat, lng]);
+            }
+        };
+        window._refreshLivePawang = () => muatLiveTracking(true);
+
+        pmap.on("click", (ev) => {
+            if (!window._modeSimulasiPawang || !ev || !ev.latlng) return;
+            if (typeof window._terapkanSimulasiPawang === "function") {
+                const selectSim = document.getElementById("select-lokasi-pawang");
+                const key = selectSim ? selectSim.value : "";
+                window._terapkanSimulasiPawang(
+                    ev.latlng.lat,
+                    ev.latlng.lng,
+                    TXT.gps_pawang_sim_pin,
+                    key,
+                    true
+                );
+            }
+        });
+
         muatLiveTracking(true);
-        const timerLive = setInterval(() => muatLiveTracking(false), 5000);
+        const timerLive = setInterval(() => muatLiveTracking(false), 2500);
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) muatLiveTracking(true);
         });
+        if (kanalSync) {
+            kanalSync.onmessage = () => muatLiveTracking(true);
+        }
         setTimeout(() => pmap.invalidateSize(), 250);
     })();
 </script>

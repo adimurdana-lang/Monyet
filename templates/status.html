@@ -726,6 +726,20 @@
 <script>
     const statusAwal = {{ laporan.status|tojson }};
     const pawangAwal = {{ laporan.id_pawang|tojson }};
+    let kanalSyncStatus = null;
+    try {
+        if (typeof BroadcastChannel === "function") {
+            kanalSyncStatus = new BroadcastChannel("sipawang_sync");
+        }
+    } catch (err) {}
+    function siarkanSyncStatus() {
+        if (!kanalSyncStatus) return;
+        try {
+            kanalSyncStatus.postMessage({ type: "sync", ts: Date.now() });
+        } catch (err) {}
+    }
+    siarkanSyncStatus();
+
     let sedangCekStatus = false;
     async function cekStatusTerbaru(paksa) {
         if (sedangCekStatus) return;
@@ -751,9 +765,17 @@
             sedangCekStatus = false;
         }
     }
-    const timerStatus = setInterval(() => cekStatusTerbaru(false), 5000);
+    const timerStatus = setInterval(() => cekStatusTerbaru(false), 3000);
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) cekStatusTerbaru(true);
+    });
+    if (kanalSyncStatus) {
+        kanalSyncStatus.onmessage = () => cekStatusTerbaru(true);
+    }
+    document.addEventListener("submit", (e) => {
+        if (e.target && e.target.action && e.target.action.includes("/batal")) {
+            siarkanSyncStatus();
+        }
     });
 
     // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user
@@ -799,8 +821,9 @@
                     },
                     body: JSON.stringify({ lat, lng, csrf_token: csrfTok })
                 });
-                if (resp.ok && liveNote) {
-                    liveNote.hidden = false;
+                if (resp.ok) {
+                    if (liveNote) liveNote.hidden = false;
+                    siarkanSyncStatus();
                 }
             } catch (err) {}
         }
