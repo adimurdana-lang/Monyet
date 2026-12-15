@@ -357,7 +357,7 @@
                             <span>{{ t.btn_pick_gallery }}</span>
                         </label>
                     </div>
-                    <p class="photo-formats-sub">{{ t.cam_formats }}</p>
+                    <p class="photo-formats-sub" id="photo-compress-status">{{ t.cam_formats }}</p>
                     <p id="photo-limit-warn" class="field-error" hidden>{{ t.cam_max_warn }}</p>
                     <div class="photo-preview-grid" id="upload-preview-grid" hidden></div>
                 </div>
@@ -1146,7 +1146,14 @@
 
     if (confirmSubmitDlg && btnConfirmSend && btnCancelSend) {
         btnConfirmSend.addEventListener("click", () => {
+            if (sedangKompres > 0) return;
             formLapor.dataset.confirmed = "1";
+            btnConfirmSend.disabled = true;
+            btnConfirmSend.textContent = TXT.cta_sending;
+            if (btnKirim) {
+                btnKirim.disabled = true;
+                btnKirim.textContent = TXT.cta_sending;
+            }
             confirmSubmitDlg.close();
             formLapor.submit();
         });
@@ -1157,9 +1164,11 @@
     }
 
     // ==========================================
-    // 3. PRATINJAU MULTI-FOTO KAMERA (MAKS 3 FOTO)
+    // 3. AUTO-KOMPRES & PRATINJAU MULTI-FOTO (MAKS 3 FOTO)
     // ==========================================
     const MAX_FOTO = 3;
+    const MAX_EDGE_PX = 1280;
+    const TARGET_BYTES = 380 * 1024;
     const inputFoto = document.getElementById("foto");
     const inputFotoKamera = document.getElementById("foto-kamera");
     const inputFotoGaleri = document.getElementById("foto-galeri");
@@ -1167,9 +1176,148 @@
     const uploadPreviewGrid = document.getElementById("upload-preview-grid");
     const photoCountBadge = document.getElementById("photo-count-badge");
     const photoLimitWarn = document.getElementById("photo-limit-warn");
+    const photoCompressStatus = document.getElementById("photo-compress-status");
     let fotoDipilih = [];
+    let previewObjectUrls = [];
+    let sedangKompres = 0;
+
+    function escapeHtml(teks) {
+        return String(teks == null ? "" : teks)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    const dukungWebpCanvas = (() => {
+        try {
+            const c = document.createElement("canvas");
+            c.width = 2;
+            c.height = 2;
+            return c.toDataURL("image/webp").startsWith("data:image/webp");
+        } catch (err) {
+            return false;
+        }
+    })();
+
+    function canvasKeBlob(canvas, mime, quality) {
+        return new Promise((resolve) => {
+            canvas.toBlob((blob) => resolve(blob), mime, quality);
+        });
+    }
+
+    async function muatSumberGambar(file) {
+        if (typeof createImageBitmap === "function") {
+            try {
+                const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+                return {
+                    src: bmp,
+                    w: bmp.width,
+                    h: bmp.height,
+                    cleanup: () => bmp.close && bmp.close()
+                };
+            } catch (err) {}
+        }
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                resolve({
+                    src: img,
+                    w: img.naturalWidth || img.width,
+                    h: img.naturalHeight || img.height,
+                    cleanup: () => URL.revokeObjectURL(url)
+                });
+            };
+            img.onerror = (e) => {
+                URL.revokeObjectURL(url);
+                reject(e);
+            };
+            img.src = url;
+        });
+    }
+
+    async function kompresFotoKlien(file) {
+        if (!file || !file.type || !file.type.startsWith("image/")) {
+            return file;
+        }
+        if (
+            file.size <= 200 * 1024 &&
+            (file.type === "image/jpeg" || file.type === "image/webp")
+        ) {
+            return file;
+        }
+        let loaded = null;
+        try {
+            loaded = await muatSumberGambar(file);
+            const mimeOut = dukungWebpCanvas ? "image/webp" : "image/jpeg";
+            const extOut = dukungWebpCanvas ? ".webp" : ".jpg";
+
+            const renderPadaBatas = async (maxEdge, quality) => {
+                const scale = Math.min(1, maxEdge / Math.max(loaded.w || 1, loaded.h || 1));
+                const w = Math.max(1, Math.round(loaded.w * scale));
+                const h = Math.max(1, Math.round(loaded.h * scale));
+                const canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) return null;
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, w, h);
+                ctx.drawImage(loaded.src, 0, 0, w, h);
+                return canvasKeBlob(canvas, mimeOut, quality);
+            };
+
+            let blob = await renderPadaBatas(MAX_EDGE_PX, 0.78);
+            if (blob && blob.size > TARGET_BYTES) {
+                const blob2 = await renderPadaBatas(1024, 0.62);
+                if (blob2 && blob2.size < blob.size) {
+                    blob = blob2;
+                }
+            }
+            if (!blob || blob.size >= file.size) {
+                return file;
+            }
+            const baseName = (file.name || "foto").replace(/\.[^.]+$/, "") || "foto";
+            return new File([blob], `${baseName}${extOut}`, {
+                type: mimeOut,
+                lastModified: Date.now()
+            });
+        } catch (err) {
+            return file;
+        } finally {
+            if (loaded && loaded.cleanup) loaded.cleanup();
+        }
+    }
+
+    function perbaruiStatusKompres() {
+        if (!photoCompressStatus) return;
+        if (sedangKompres > 0) {
+            photoCompressStatus.textContent = TXT.cam_compressing;
+            photoCompressStatus.classList.add("is-busy");
+            if (btnConfirmSend) btnConfirmSend.disabled = true;
+            return;
+        }
+        photoCompressStatus.classList.remove("is-busy");
+        if (btnConfirmSend) btnConfirmSend.disabled = false;
+        if (fotoDipilih.length > 0) {
+            const totalKb = Math.max(
+                1,
+                Math.round(fotoDipilih.reduce((acc, f) => acc + (f.size || 0), 0) / 1024)
+            );
+            photoCompressStatus.textContent = TXT.cam_compressed_fmt
+                .replace("{n}", fotoDipilih.length)
+                .replace("{kb}", totalKb);
+        } else {
+            photoCompressStatus.textContent = TXT.cam_formats;
+        }
+    }
 
     function sinkronkanInputFoto() {
+        previewObjectUrls.forEach((u) => URL.revokeObjectURL(u));
+        previewObjectUrls = [];
+
         if (typeof DataTransfer !== "undefined") {
             const dt = new DataTransfer();
             fotoDipilih.forEach((f) => dt.items.add(f));
@@ -1181,6 +1329,7 @@
         if (uploadZone) {
             uploadZone.hidden = fotoDipilih.length >= MAX_FOTO;
         }
+        perbaruiStatusKompres();
         if (!uploadPreviewGrid) return;
         uploadPreviewGrid.innerHTML = "";
         uploadPreviewGrid.hidden = fotoDipilih.length === 0;
@@ -1190,11 +1339,14 @@
             card.className = "photo-thumb-item";
             const img = document.createElement("img");
             img.alt = `${TXT.lightbox_alt} ${idx + 1}`;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                img.src = ev.target.result;
-            };
-            reader.readAsDataURL(file);
+            img.decoding = "async";
+            const objUrl = URL.createObjectURL(file);
+            previewObjectUrls.push(objUrl);
+            img.src = objUrl;
+
+            const sizeBadge = document.createElement("span");
+            sizeBadge.className = "photo-thumb-size";
+            sizeBadge.textContent = `${Math.max(1, Math.round((file.size || 0) / 1024))} KB`;
 
             const delBtn = document.createElement("button");
             delBtn.type = "button";
@@ -1208,26 +1360,36 @@
             });
 
             card.appendChild(img);
+            card.appendChild(sizeBadge);
             card.appendChild(delBtn);
             uploadPreviewGrid.appendChild(card);
         });
     }
 
-    function tambahFileFoto(fileList) {
+    async function tambahFileFoto(fileList) {
         const baru = Array.from(fileList || []);
         if (!baru.length) return;
-        let melebihi = false;
-        baru.forEach((file) => {
-            if (fotoDipilih.length < MAX_FOTO) {
-                fotoDipilih.push(file);
-            } else {
-                melebihi = true;
-            }
-        });
+        const sisaSlot = Math.max(0, MAX_FOTO - fotoDipilih.length);
+        const melebihi = baru.length > sisaSlot;
+        const kandidat = baru.slice(0, sisaSlot);
         if (photoLimitWarn) {
             photoLimitWarn.hidden = !melebihi;
         }
-        sinkronkanInputFoto();
+        if (!kandidat.length) return;
+
+        sedangKompres += kandidat.length;
+        perbaruiStatusKompres();
+        try {
+            const hasil = await Promise.all(kandidat.map((f) => kompresFotoKlien(f)));
+            hasil.forEach((f) => {
+                if (fotoDipilih.length < MAX_FOTO) {
+                    fotoDipilih.push(f);
+                }
+            });
+        } finally {
+            sedangKompres = Math.max(0, sedangKompres - kandidat.length);
+            sinkronkanInputFoto();
+        }
     }
 
     if (inputFotoKamera) {
@@ -1298,8 +1460,8 @@
 
         statusBox.innerHTML = `
             <div class="dispatch-idle">
-                <strong>${TXT.dispatch_checking}</strong>
-                <p>${sumberLabel} (${numLat.toFixed(4)}, ${numLng.toFixed(4)})</p>
+                <strong>${escapeHtml(TXT.dispatch_checking)}</strong>
+                <p>${escapeHtml(sumberLabel)} (${numLat.toFixed(4)}, ${numLng.toFixed(4)})</p>
             </div>
         `;
 
@@ -1392,18 +1554,18 @@
                                     className: `map-label${p.is_terdekat ? " is-nearest" : ""}`
                                 })
                                 .addTo(pawangLayer);
-                        }, idx * 140);
+                        }, idx * 70);
                         animTimers.push(tPin);
                     });
 
                     map.flyToBounds(bounds, {
                         padding: [48, 48],
                         maxZoom: 18,
-                        duration: 0.85,
+                        duration: 0.55,
                         easeLinearity: 0.25
                     });
                 }
-            }, 260);
+            }, 80);
             animTimers.push(t1);
 
             const t2 = setTimeout(async () => {
@@ -1426,10 +1588,10 @@
                         const etaStr = TXT.eta_min_short_fmt.replace("{m}", etaP);
                         const dotClass = p.is_terdekat ? "is-nearest" : (p.status === "sibuk" ? "is-busy" : "is-ready");
                         const rightHtml = p.status === "sibuk" && !p.is_terdekat
-                            ? `<span class="pawang-busy-txt">${TXT.busy_label}</span>`
+                            ? `<span class="pawang-busy-txt">${escapeHtml(TXT.busy_label)}</span>`
                             : `
                                 <div class="pawang-metric">
-                                    <span class="pawang-eta" ${p.is_terdekat ? 'id="nearest-eta-val"' : ""}>${etaStr}</span>
+                                    <span class="pawang-eta" ${p.is_terdekat ? 'id="nearest-eta-val"' : ""}>${escapeHtml(etaStr)}</span>
                                     <span class="pawang-dist" ${p.is_terdekat ? 'id="nearest-dist-val"' : ""}>${jarak} m</span>
                                 </div>
                             `;
@@ -1438,8 +1600,8 @@
                                 <div class="pawang-id">
                                     <i class="pawang-status-dot ${dotClass}" aria-hidden="true"></i>
                                     <div>
-                                        <strong>${p.nama}${p.is_terdekat ? ` <span class="nearest-tag">${TXT.nearest_fmt.replace(" · {m} m", "")}</span>` : ""}</strong>
-                                        <span>${p.pos_jaga}</span>
+                                        <strong>${escapeHtml(p.nama)}${p.is_terdekat ? ` <span class="nearest-tag">${escapeHtml(TXT.nearest_fmt.replace(" · {m} m", ""))}</span>` : ""}</strong>
+                                        <span>${escapeHtml(p.pos_jaga)}</span>
                                     </div>
                                 </div>
                                 ${rightHtml}
@@ -1450,8 +1612,8 @@
 
                 statusBox.innerHTML = `
                     <div class="pawang-found-head">
-                        <span>${data.area_nama}</span>
-                        <span class="ready-meta">${TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia)}</span>
+                        <span>${escapeHtml(data.area_nama)}</span>
+                        <span class="ready-meta">${escapeHtml(TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia))}</span>
                     </div>
                     <div class="pawang-list">${listHtml}</div>
                 `;
@@ -1479,7 +1641,7 @@
                     if (nearestEtaEl) nearestEtaEl.textContent = etaRealStr;
                     if (nearestDistEl) nearestDistEl.textContent = `${routeResult.distance} m`;
                 }
-            }, 640);
+            }, 180);
             animTimers.push(t2);
         } catch (err) {
             if (myGen !== routeGen) return;

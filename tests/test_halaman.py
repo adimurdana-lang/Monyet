@@ -146,3 +146,26 @@ def test_perhitungan_eta_dan_rute_biru(app):
     assert api_st2["status"] == "diproses"
     assert isinstance(api_st2["eta_detik_total"], int)
     assert isinstance(api_st2["eta_berlalu_detik"], int)
+
+
+def test_simulasi_lokasi_dashboard_pawang(app):
+    pawang = login_pawang(app, "made_uluwatu", ip="10.9.9.20")
+    dash_html = pawang.get("/petugas/dashboard").get_data(as_text=True)
+    assert 'id="select-lokasi-pawang"' in dash_html
+    assert "Pos Pura Utama Uluwatu" in dash_html
+    assert "uluwatu_parkir" in dash_html
+    assert "undiksha_auditorium" in dash_html
+    assert "terapkanSimulasiPawang" in dash_html
+
+    res = pawang.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.8276, "lng": 115.0876},
+        headers={"X-CSRF-Token": csrf(pawang)},
+    )
+    assert res.status_code == 200
+    assert res.get_json()["ok"] is True
+
+    live = pawang.get("/petugas/api/live-tracking").get_json()
+    assert live["pawang"]["gps_live"] is True
+    assert abs(live["pawang"]["lat"] - (-8.8276)) < 1e-6
+    assert abs(live["pawang"]["lng"] - 115.0876) < 1e-6

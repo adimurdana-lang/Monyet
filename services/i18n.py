@@ -120,7 +120,10 @@ TEXTS = {
         "ph_landmark": "Dekat gapura pura, monyet naik ke atap gazebo",
         "photo_note_html": "Foto <strong>monyet yang mengambil barang Anda</strong>, arah larinya, atau <strong>lokasi sekitar Anda saat ini</strong> agar pawang lebih cepat menemukan.",
         "cam_cta": "Buka kamera atau pilih foto",
-        "cam_formats": "JPG, PNG, atau WEBP",
+        "cam_formats": "JPG, PNG, atau WEBP · Kompres otomatis agar cepat terkirim",
+        "cam_compressing": "Mengompres foto agar cepat diunggah...",
+        "cam_compressed_fmt": "{n} foto siap · total {kb} KB (kompres otomatis)",
+        "cta_sending": "Mengirim laporan...",
         "btn_remove_photo": "Hapus foto",
         "cta_pick_loc": "Pilih lokasi dulu",
         "cta_checking": "Memeriksa lokasi...",
@@ -295,6 +298,9 @@ TEXTS = {
         "vib_ready": "Getar aktif",
         "btn_open_camera": "Buka Kamera",
         "btn_pick_gallery": "Pilih dari Galeri",
+        "loc_group_duty_post": "Pos Jaga Petugas",
+        "gps_pawang_sim_fmt": "Simulasi aktif: {label} ({coord}) · ketuk peta untuk geser posisi",
+        "gps_pawang_sim_pin": "Titik Peta",
     },
     "en": {
         # Global & Nav
@@ -369,7 +375,10 @@ TEXTS = {
         "ph_landmark": "Near the temple gate, monkey climbed onto gazebo roof",
         "photo_note_html": "Take a photo of <strong>the monkey holding your item</strong>, where it ran, or <strong>your surroundings</strong> so the handler can spot you faster.",
         "cam_cta": "Open camera or choose photo",
-        "cam_formats": "JPG, PNG, or WEBP",
+        "cam_formats": "JPG, PNG, or WEBP · Auto-compressed for fast upload",
+        "cam_compressing": "Compressing photo for fast upload...",
+        "cam_compressed_fmt": "{n} photo(s) ready · {kb} KB total (auto-compressed)",
+        "cta_sending": "Sending report...",
         "btn_remove_photo": "Remove photo",
         "cta_pick_loc": "Select location first",
         "cta_checking": "Checking location...",
@@ -544,6 +553,9 @@ TEXTS = {
         "vib_ready": "Vibrate ready",
         "btn_open_camera": "Open Camera",
         "btn_pick_gallery": "Choose Gallery",
+        "loc_group_duty_post": "Handler Duty Post",
+        "gps_pawang_sim_fmt": "Simulation active: {label} ({coord}) · tap map to move pin",
+        "gps_pawang_sim_pin": "Map Pin",
     },
 }
 

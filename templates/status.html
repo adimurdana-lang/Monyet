@@ -179,6 +179,8 @@
                     <img
                         src="{{ foto_url }}"
                         alt="{{ t.lightbox_alt }}"
+                        loading="lazy"
+                        decoding="async"
                         onclick="bukaFotoPenuh('{{ foto_url }}')"
                     >
                     <button
@@ -203,6 +205,8 @@
                             <img
                                 src="{{ foto_url }}"
                                 alt="{{ t.lightbox_alt }} {{ loop.index }}"
+                                loading="lazy"
+                                decoding="async"
                                 onclick="bukaFotoPenuh('{{ foto_url }}')"
                             >
                         </div>
@@ -722,7 +726,25 @@
 <script>
     const statusAwal = {{ laporan.status|tojson }};
     const pawangAwal = {{ laporan.id_pawang|tojson }};
-    const timerStatus = setInterval(async () => {
+    let kanalSyncStatus = null;
+    try {
+        if (typeof BroadcastChannel === "function") {
+            kanalSyncStatus = new BroadcastChannel("sipawang_sync");
+        }
+    } catch (err) {}
+    function siarkanSyncStatus() {
+        if (!kanalSyncStatus) return;
+        try {
+            kanalSyncStatus.postMessage({ type: "sync", ts: Date.now() });
+        } catch (err) {}
+    }
+    siarkanSyncStatus();
+
+    let sedangCekStatus = false;
+    async function cekStatusTerbaru(paksa) {
+        if (sedangCekStatus) return;
+        if (!paksa && document.hidden) return;
+        sedangCekStatus = true;
         try {
             const resp = await fetch("{{ url_for('api_status_laporan', laporan_id=laporan.id) }}", {
                 headers: { Accept: "application/json" }
@@ -739,8 +761,22 @@
             }
         } catch (err) {
             // Abaikan error sementara saat polling
+        } finally {
+            sedangCekStatus = false;
         }
-    }, 4000);
+    }
+    const timerStatus = setInterval(() => cekStatusTerbaru(false), 3000);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) cekStatusTerbaru(true);
+    });
+    if (kanalSyncStatus) {
+        kanalSyncStatus.onmessage = () => cekStatusTerbaru(true);
+    }
+    document.addEventListener("submit", (e) => {
+        if (e.target && e.target.action && e.target.action.includes("/batal")) {
+            siarkanSyncStatus();
+        }
+    });
 
     // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user
     (function initPelaporLiveGps() {
@@ -785,8 +821,9 @@
                     },
                     body: JSON.stringify({ lat, lng, csrf_token: csrfTok })
                 });
-                if (resp.ok && liveNote) {
-                    liveNote.hidden = false;
+                if (resp.ok) {
+                    if (liveNote) liveNote.hidden = false;
+                    siarkanSyncStatus();
                 }
             } catch (err) {}
         }

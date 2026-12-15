@@ -1,3 +1,4 @@
+import base64
 import io
 import os
 import sys
@@ -18,7 +19,9 @@ os.environ.pop("SIPAWANG_ENV", None)
 import app as app_module  # noqa: E402
 
 ULUWATU = {"lat": "-8.8291", "lng": "115.0849"}
-PNG_KECIL = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PNG_KECIL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
 
 
 @pytest.fixture(autouse=True)
