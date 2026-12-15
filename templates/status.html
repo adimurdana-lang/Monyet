@@ -133,6 +133,10 @@
 
             <dl class="clean-dl">
                 <div class="dl-row">
+                    <dt>{{ t.dl_reporter }}</dt>
+                    <dd>{{ laporan.nama_pelapor or 'Pengunjung' }}</dd>
+                </div>
+                <div class="dl-row">
                     <dt>{{ t.dl_item }}</dt>
                     <dd>{{ opt_label(laporan.jenis_barang) }}</dd>
                 </div>
@@ -168,8 +172,9 @@
                 {% endif %}
             </dl>
 
-            {% if laporan.foto_filename %}
-                {% set foto_url = url_for('foto_laporan', nama=laporan.foto_filename) %}
+            {% set foto_list = laporan.daftar_foto if laporan.daftar_foto is defined else ([laporan.foto_filename] if laporan.foto_filename else []) %}
+            {% if foto_list|length == 1 %}
+                {% set foto_url = url_for('foto_laporan', nama=foto_list[0]) %}
                 <div class="detail-photo">
                     <img
                         src="{{ foto_url }}"
@@ -189,6 +194,19 @@
                         </svg>
                         <span>{{ t.btn_full_photo }}</span>
                     </button>
+                </div>
+            {% elif foto_list|length > 1 %}
+                <div class="multi-photo-grid">
+                    {% for fname in foto_list %}
+                        {% set foto_url = url_for('foto_laporan', nama=fname) %}
+                        <div class="photo-thumb-item">
+                            <img
+                                src="{{ foto_url }}"
+                                alt="{{ t.lightbox_alt }} {{ loop.index }}"
+                                onclick="bukaFotoPenuh('{{ foto_url }}')"
+                            >
+                        </div>
+                    {% endfor %}
                 </div>
             {% endif %}
 
@@ -215,6 +233,7 @@
             </div>
 
             {% if laporan.status in ('menunggu', 'diproses') %}
+                <p class="user-gps-live-note" id="user-gps-live-note" hidden>{{ t.gps_user_live }}</p>
                 <p class="auto-caption">{{ t.status_auto_note }}</p>
             {% endif %}
         </section>
@@ -241,8 +260,8 @@
 <script>
     if (typeof L !== "undefined") {
         const TXT_STATUS = {{ t|tojson }};
-        const userLat = {{ laporan.lat }};
-        const userLng = {{ laporan.lng }};
+        let userLat = {{ laporan.lat }};
+        let userLng = {{ laporan.lng }};
         let pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
         let pawangLng = {{ laporan.pawang_lng if laporan.pawang_lng is not none else 'null' }};
         let pawangGpsLive = {{ (laporan.pawang_gps_live or False)|tojson }};
@@ -471,7 +490,7 @@
             return { trail: coords, ahead: [], pos: coords[coords.length - 1] };
         }
 
-        L.marker([userLat, userLng], { icon: dotIcon("is-user"), zIndexOffset: 500 })
+        const userMarker = L.marker([userLat, userLng], { icon: dotIcon("is-user"), zIndexOffset: 500 })
             .bindTooltip(labelTitikmu, {
                 permanent: true,
                 direction: "bottom",
@@ -479,6 +498,22 @@
                 className: "map-label is-user"
             })
             .addTo(smap);
+
+        window._updateUserLive = (newLat, newLng) => {
+            if (!Number.isFinite(newLat) || !Number.isFinite(newLng)) return;
+            userLat = newLat;
+            userLng = newLng;
+            userMarker.setLatLng([newLat, newLng]);
+            if (typeof window._updatePawangLive === "function" && pawangLat !== null && pawangLng !== null) {
+                window._updatePawangLive({
+                    pawang_lat: pawangLat,
+                    pawang_lng: pawangLng,
+                    pawang_gps_live: pawangGpsLive,
+                    jarak_pawang: jarakMeterDuaTitik(pawangLat, pawangLng, userLat, userLng),
+                    force_route: true
+                });
+            }
+        };
 
         if (pawangLat !== null && pawangLng !== null) {
             const namaSingkat = pawangNama.split(" ").slice(0, 2).join(" ");
@@ -629,7 +664,7 @@
                     }
 
                     const movedFromRoute = jarakMeterDuaTitik(lastLiveRouteLat, lastLiveRouteLng, newLat, newLng);
-                    if (moved >= 3 || movedFromRoute >= 8) {
+                    if (d.force_route || moved >= 3 || movedFromRoute >= 8) {
                         lastLiveRouteLat = newLat;
                         lastLiveRouteLng = newLng;
                         activeRoute = {
@@ -706,6 +741,62 @@
             // Abaikan error sementara saat polling
         }
     }, 4000);
+
+    // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user
+    (function initPelaporLiveGps() {
+        if (!navigator.geolocation) return;
+        const csrfTok = {{ csrf_token|tojson }};
+        const urlUpdate = {{ url_for('api_update_lokasi_pelapor', laporan_id=laporan.id)|tojson }};
+        const liveNote = document.getElementById("user-gps-live-note");
+        let lastLat = null;
+        let lastLng = null;
+        let lastMs = 0;
+
+        function distM(aLat, aLng, bLat, bLng) {
+            const R = 6371000;
+            const dLat = ((bLat - aLat) * Math.PI) / 180;
+            const dLng = ((bLng - aLng) * Math.PI) / 180;
+            const a =
+                Math.sin(dLat / 2) ** 2 +
+                Math.cos((aLat * Math.PI) / 180) *
+                    Math.cos((bLat * Math.PI) / 180) *
+                    Math.sin(dLng / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        async function kirim(lat, lng, force) {
+            const now = Date.now();
+            if (!force && lastLat !== null && lastLng !== null) {
+                if (distM(lastLat, lastLng, lat, lng) < 3 && now - lastMs < 5000) return;
+            }
+            lastLat = lat;
+            lastLng = lng;
+            lastMs = now;
+            if (typeof window._updateUserLive === "function") {
+                window._updateUserLive(lat, lng);
+            }
+            try {
+                const resp = await fetch(urlUpdate, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": csrfTok,
+                        Accept: "application/json"
+                    },
+                    body: JSON.stringify({ lat, lng, csrf_token: csrfTok })
+                });
+                if (resp.ok && liveNote) {
+                    liveNote.hidden = false;
+                }
+            } catch (err) {}
+        }
+
+        navigator.geolocation.watchPosition(
+            (pos) => kirim(pos.coords.latitude, pos.coords.longitude, false),
+            () => {},
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
+        );
+    })();
 </script>
 {% endif %}
 {% endif %}

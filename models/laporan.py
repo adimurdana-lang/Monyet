@@ -13,6 +13,13 @@ class Laporan:
     STATUS_SELESAI = "selesai"
     STATUS_DIBATALKAN = "dibatalkan"
     STATUS_PALSU = "palsu"
+    MAX_FOTO = 3
+
+    @staticmethod
+    def parse_daftar_foto(foto_filename: str | None) -> list[str]:
+        if not foto_filename:
+            return []
+        return [item.strip() for item in str(foto_filename).split(",") if item.strip()]
 
     BARANG_VALID = ("Kacamata", "HP", "Topi", "Sandal", "Tas", "Lainnya")
 
@@ -58,9 +65,11 @@ class Laporan:
         id_pawang: int | None = None,
         jarak_pawang: float | None = None,
         perangkat_id: str | None = None,
+        nama_pelapor: str = "Pengunjung",
     ):
         self._id = laporan_id
         self._area_wisata = area_wisata.lower()
+        self._nama_pelapor = (nama_pelapor or "Pengunjung").strip()[:60] or "Pengunjung"
         self._jenis_barang = jenis_barang.strip()[:160]
         self._warna_baju = warna_baju.strip()[:60]
         self._ciri_pakaian = ciri_pakaian.strip()[:150]
@@ -85,6 +94,10 @@ class Laporan:
     @property
     def area_wisata(self) -> str:
         return self._area_wisata
+
+    @property
+    def nama_pelapor(self) -> str:
+        return self._nama_pelapor
 
     @property
     def jenis_barang(self) -> str:
@@ -117,6 +130,10 @@ class Laporan:
     @property
     def foto_filename(self) -> str | None:
         return self._foto_filename
+
+    @property
+    def daftar_foto(self) -> list[str]:
+        return self.parse_daftar_foto(self._foto_filename)
 
     @property
     def status(self) -> str:

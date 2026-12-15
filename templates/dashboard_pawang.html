@@ -2,6 +2,10 @@
 {% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
 {% block title %}{{ t.dash_title }} {{ pawang.nama }}: SiPawang Bali{% endblock %}
 
+{% block head_extra %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+{% endblock %}
+
 {% block topbar %}
 <header class="site-header">
     <div class="header-inner">
@@ -66,7 +70,10 @@
                     <span class="pawang-gps-dot" aria-hidden="true"></span>
                     <span id="pawang-gps-text">{{ t.gps_pawang_asking }}</span>
                 </div>
-                <button type="button" id="btn-pawang-gps" class="btn-gps-mini">{{ t.gps_pawang_btn }}</button>
+                <div class="gps-btn-row">
+                    <button type="button" id="btn-test-vib" class="btn-gps-mini">{{ t.btn_test_vib }}</button>
+                    <button type="button" id="btn-pawang-gps" class="btn-gps-mini">{{ t.gps_pawang_btn }}</button>
+                </div>
             </div>
         </section>
 
@@ -87,6 +94,19 @@
         </section>
     </div>
 
+    <!-- Peta Live Tracking Pelapor & Petugas langsung di Web -->
+    <section class="pawang-live-panel" id="pawang-live-panel">
+        <div class="pawang-live-head">
+            <div>
+                <h2>{{ t.live_map_title }}</h2>
+                <p class="pawang-live-sub" id="pawang-live-sub">{{ t.live_map_waiting }}</p>
+            </div>
+            <span class="mono-tag" id="pawang-live-badge">{{ t.auto_tag }}</span>
+        </div>
+        <div id="pawang-live-map" class="pawang-live-map"></div>
+        <div class="pawang-live-tabs" id="pawang-live-tabs" hidden></div>
+    </section>
+
     <!-- Seksi 1: Perlu Ditangani -->
     <section class="dash-section">
         <div class="block-head">
@@ -97,7 +117,7 @@
         {% if daftar_laporan %}
             <div class="call-list">
                 {% for item in daftar_laporan %}
-                    <article class="call-card" data-lap-lat="{{ item.lat }}" data-lap-lng="{{ item.lng }}">
+                    <article class="call-card" data-lap-id="{{ item.id }}" data-lap-lat="{{ item.lat }}" data-lap-lng="{{ item.lng }}">
                         <div class="call-top">
                             <div>
                                 <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
@@ -108,6 +128,7 @@
 
                         <div class="call-pills">
                             <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
+                            <span class="mini-pill">{{ t.dl_reporter }}: {{ item.nama_pelapor or 'Pengunjung' }}</span>
                             {% if item.status == 'menunggu' %}
                                 {% if item.id_pawang == pawang.id %}
                                     <span class="mini-pill">{{ t.assigned_me }}</span>
@@ -127,8 +148,9 @@
                             <p class="call-note">{{ t.landmark_prefix }} {{ item.catatan }}</p>
                         {% endif %}
 
-                        {% if item.foto_filename %}
-                            {% set foto_url = url_for('foto_laporan', nama=item.foto_filename) %}
+                        {% set foto_list = item.daftar_foto if item.daftar_foto is defined else ([item.foto_filename] if item.foto_filename else []) %}
+                        {% if foto_list|length == 1 %}
+                            {% set foto_url = url_for('foto_laporan', nama=foto_list[0]) %}
                             <div class="call-photo">
                                 <img
                                     src="{{ foto_url }}"
@@ -149,11 +171,25 @@
                                     <span>{{ t.btn_full_photo }}</span>
                                 </button>
                             </div>
+                        {% elif foto_list|length > 1 %}
+                            <div class="multi-photo-grid">
+                                {% for fname in foto_list %}
+                                    {% set foto_url = url_for('foto_laporan', nama=fname) %}
+                                    <div class="photo-thumb-item">
+                                        <img
+                                            src="{{ foto_url }}"
+                                            alt="{{ t.lightbox_alt }} #{{ item.id }} ({{ loop.index }})"
+                                            onclick="bukaFotoPenuh('{{ foto_url }}')"
+                                        >
+                                    </div>
+                                {% endfor %}
+                            </div>
                         {% endif %}
 
                         <div class="call-actions">
                             <a
                                 href="https://www.google.com/maps?q={{ item.lat }},{{ item.lng }}"
+                                data-gmaps-link
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="act-pill act-outline"
@@ -236,6 +272,10 @@
                         </div>
 
                         <div class="log-meta-grid">
+                            <div>
+                                <span>{{ t.log_reporter }}</span>
+                                <strong>{{ item.nama_pelapor or 'Pengunjung' }}</strong>
+                            </div>
                             <div>
                                 <span>{{ t.log_handled_by }}</span>
                                 <strong>{{ item.nama_pawang or t.log_area_staff }}</strong>
@@ -322,6 +362,10 @@
 
         <dl class="modal-summary">
             <div>
+                <dt>{{ t.inc_reporter }}</dt>
+                <dd id="incoming-pelapor">-</dd>
+            </div>
+            <div>
                 <dt>{{ t.inc_item }}</dt>
                 <dd id="incoming-barang">-</dd>
             </div>
@@ -348,6 +392,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
     const TXT = {
         inc_badge_me: {{ t.inc_badge_me|tojson }},
@@ -361,10 +406,17 @@
         gps_pawang_active: {{ t.gps_pawang_active|tojson }},
         gps_pawang_outside: {{ t.gps_pawang_outside|tojson }},
         gps_pawang_denied: {{ t.gps_pawang_denied|tojson }},
-        gps_pawang_unsup: {{ t.gps_pawang_unsup|tojson }}
+        gps_pawang_unsup: {{ t.gps_pawang_unsup|tojson }},
+        live_map_waiting: {{ t.live_map_waiting|tojson }},
+        live_map_tracking_fmt: {{ t.live_map_tracking_fmt|tojson }},
+        live_map_you: {{ t.live_map_you|tojson }},
+        vib_ready: {{ t.vib_ready|tojson }}
     };
     const csrfTokenDash = {{ csrf_token|tojson }};
     const apiLokasiPawangUrl = {{ url_for('api_update_lokasi_pawang')|tojson }};
+    const apiLiveTrackingUrl = {{ url_for('api_live_tracking_pawang')|tojson }};
+    const pawangLatAwal = {{ pawang.posisi.lat|tojson }};
+    const pawangLngAwal = {{ pawang.posisi.lng|tojson }};
     const versiAwal = {{ versi|tojson }};
     const pawangId = {{ pawang.id|tojson }};
     const pawangSiapAwal = {{ pawang_siap|tojson }};
@@ -377,25 +429,49 @@
     const incomingDist = document.getElementById("incoming-dist");
     const incomingTitle = document.getElementById("incoming-title");
     const incomingSub = document.getElementById("incoming-sub");
+    const incomingPelapor = document.getElementById("incoming-pelapor");
     const incomingBarang = document.getElementById("incoming-barang");
     const incomingPakaian = document.getElementById("incoming-pakaian");
     const incomingCatatan = document.getElementById("incoming-catatan");
     const incomingAcceptForm = document.getElementById("incoming-accept-form");
     const incomingCloseBtn = document.getElementById("incoming-close-btn");
+    const btnTestVib = document.getElementById("btn-test-vib");
 
     let butuhReloadSetelahTutup = false;
     let audioCtx = null;
+    let ringTimer = null;
 
     function bukaAudio() {
-        if (audioCtx) return;
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        try {
-            audioCtx = new Ctx();
-        } catch (err) {}
+        if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) {
+                try {
+                    audioCtx = new Ctx();
+                } catch (err) {}
+            }
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => {});
+        }
     }
 
+    function aktifkanGetarAudio() {
+        bukaAudio();
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+            try {
+                navigator.vibrate(45);
+            } catch (err) {}
+        }
+        if (btnTestVib) {
+            btnTestVib.textContent = TXT.vib_ready;
+        }
+    }
+
+    if (btnTestVib) {
+        btnTestVib.addEventListener("click", aktifkanGetarAudio);
+    }
     window.addEventListener("pointerdown", bukaAudio, { once: true });
+    window.addEventListener("touchstart", bukaAudio, { once: true, passive: true });
     window.addEventListener("keydown", bukaAudio, { once: true });
 
     function bunyikanNotif() {
@@ -425,13 +501,25 @@
     function getarkanPerangkat() {
         if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
             try {
-                navigator.vibrate([260, 110, 260, 110, 360]);
+                navigator.vibrate([350, 120, 350, 120, 500]);
             } catch (err) {}
         }
         if (incomingCard) {
             incomingCard.classList.remove("is-vibrating");
             void incomingCard.offsetWidth;
             incomingCard.classList.add("is-vibrating");
+        }
+    }
+
+    function hentikanDering() {
+        if (ringTimer) {
+            clearInterval(ringTimer);
+            ringTimer = null;
+        }
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+            try {
+                navigator.vibrate(0);
+            } catch (err) {}
         }
     }
 
@@ -465,6 +553,7 @@
             : `${task.jarak_meter} m`;
         incomingTitle.textContent = TXT.inc_title_fmt.replace("{id}", task.id);
         incomingSub.textContent = TXT.inc_sub_fmt.replace("{time}", task.created_at);
+        if (incomingPelapor) incomingPelapor.textContent = task.nama_pelapor || "Pengunjung";
         incomingBarang.textContent = task.jenis_barang;
         incomingPakaian.textContent = task.ciri_pakaian
             ? `${TXT.shirt_prefix} ${task.warna_baju} · ${task.ciri_pakaian}`
@@ -475,18 +564,32 @@
         if (!incomingDlg.open && typeof incomingDlg.showModal === "function") {
             incomingDlg.showModal();
         }
+        hentikanDering();
         getarkanPerangkat();
         bunyikanNotif();
+        ringTimer = setInterval(() => {
+            if (!incomingDlg || !incomingDlg.open) {
+                hentikanDering();
+                return;
+            }
+            getarkanPerangkat();
+            bunyikanNotif();
+        }, 2200);
     }
 
     if (incomingDlg && incomingCloseBtn) {
         const tutupModal = () => {
+            hentikanDering();
             incomingDlg.close();
             if (butuhReloadSetelahTutup) {
                 window.location.reload();
             }
         };
         incomingCloseBtn.addEventListener("click", tutupModal);
+        if (incomingAcceptForm) {
+            incomingAcceptForm.addEventListener("submit", hentikanDering);
+        }
+        incomingDlg.addEventListener("cancel", hentikanDering);
         incomingDlg.addEventListener("click", (e) => {
             if (e.target === incomingDlg) tutupModal();
         });
@@ -626,6 +729,193 @@
             btnGps.addEventListener("click", () => mulaiWatch(true));
         }
         mulaiWatch(true);
+    })();
+
+    // ==========================================
+    // PETA LIVE TRACKING PELAPOR DI WEB PETUGAS
+    // ==========================================
+    (function initPawangLiveMap() {
+        const mapEl = document.getElementById("pawang-live-map");
+        const liveSub = document.getElementById("pawang-live-sub");
+        const liveTabs = document.getElementById("pawang-live-tabs");
+        if (!mapEl || typeof L === "undefined") return;
+
+        const pmap = L.map("pawang-live-map", {
+            zoomControl: false,
+            attributionControl: true,
+            scrollWheelZoom: false
+        }).setView([pawangLatAwal, pawangLngAwal], 17);
+        pmap.attributionControl.setPrefix(false);
+        L.control.zoom({ position: "bottomright" }).addTo(pmap);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap"
+        }).addTo(pmap);
+
+        const routeLayer = L.layerGroup().addTo(pmap);
+        const reporterLayer = L.layerGroup().addTo(pmap);
+
+        function dotIcon(kind) {
+            return L.divIcon({
+                className: "map-dot-wrap",
+                html: `<span class="map-dot ${kind}"></span>`,
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+            });
+        }
+
+        const pawangMarker = L.marker([pawangLatAwal, pawangLngAwal], {
+            icon: dotIcon("is-nearest"),
+            zIndexOffset: 500
+        })
+            .bindTooltip(TXT.live_map_you, {
+                permanent: true,
+                direction: "top",
+                offset: [0, -10],
+                className: "map-label is-nearest"
+            })
+            .addTo(pmap);
+
+        let selectedLapId = null;
+        let firstFitDone = false;
+        let lastRouteKey = "";
+
+        async function gambarRuteKePelapor(fromLat, fromLng, toLat, toLng) {
+            const key = `${fromLat.toFixed(4)},${fromLng.toFixed(4)}->${toLat.toFixed(4)},${toLng.toFixed(4)}`;
+            if (key === lastRouteKey) return;
+            lastRouteKey = key;
+
+            const fallback = [[fromLat, fromLng], [toLat, toLng]];
+            routeLayer.clearLayers();
+            L.polyline(fallback, {
+                color: "#2563eb",
+                weight: 4,
+                opacity: 0.85,
+                dashArray: "6 8",
+                lineCap: "round"
+            }).addTo(routeLayer);
+
+            try {
+                const ctrl = new AbortController();
+                const tid = setTimeout(() => ctrl.abort(), 3000);
+                const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
+                const r = await fetch(url, { signal: ctrl.signal });
+                clearTimeout(tid);
+                if (!r.ok) return;
+                const j = await r.json();
+                const coords = j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates;
+                if (!Array.isArray(coords) || coords.length < 2) return;
+                routeLayer.clearLayers();
+                const latlngs = coords.map(([lng, lat]) => [lat, lng]);
+                L.polyline(latlngs, { color: "#ffffff", weight: 8, opacity: 0.9, lineCap: "round" }).addTo(routeLayer);
+                L.polyline(latlngs, { color: "#2563eb", weight: 4.5, opacity: 0.95, lineCap: "round" }).addTo(routeLayer);
+            } catch (err) {}
+        }
+
+        function renderLiveData(data) {
+            if (!data || !data.pawang) return;
+            const pLat = Number(data.pawang.lat);
+            const pLng = Number(data.pawang.lng);
+            if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+                pawangMarker.setLatLng([pLat, pLng]);
+            }
+
+            const list = Array.isArray(data.laporan) ? data.laporan : [];
+            reporterLayer.clearLayers();
+
+            if (list.length === 0) {
+                routeLayer.clearLayers();
+                lastRouteKey = "";
+                if (liveSub) liveSub.textContent = TXT.live_map_waiting;
+                if (liveTabs) liveTabs.hidden = true;
+                if (!firstFitDone && Number.isFinite(pLat) && Number.isFinite(pLng)) {
+                    pmap.setView([pLat, pLng], 17);
+                    firstFitDone = true;
+                }
+                return;
+            }
+
+            let target = list.find((x) => x.id === selectedLapId);
+            if (!target) {
+                target = list.find((x) => x.status === "diproses") || list[0];
+                selectedLapId = target.id;
+            }
+
+            if (liveTabs) {
+                liveTabs.hidden = list.length <= 1;
+                liveTabs.innerHTML = "";
+                list.forEach((item) => {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = `live-tab-btn${item.id === target.id ? " is-active" : ""}`;
+                    btn.textContent = `#${item.id} ${item.nama_pelapor} (${item.jarak_meter} m)`;
+                    btn.addEventListener("click", () => {
+                        selectedLapId = item.id;
+                        firstFitDone = false;
+                        renderLiveData(data);
+                    });
+                    liveTabs.appendChild(btn);
+                });
+            }
+
+            list.forEach((item) => {
+                const isSel = item.id === target.id;
+                L.marker([item.lat, item.lng], {
+                    icon: dotIcon(isSel ? "is-user" : "is-pawang"),
+                    zIndexOffset: isSel ? 450 : 250
+                })
+                    .bindTooltip(`${item.nama_pelapor} · ${item.jarak_meter} m`, {
+                        permanent: isSel,
+                        direction: "bottom",
+                        offset: [0, 10],
+                        className: "map-label is-user"
+                    })
+                    .addTo(reporterLayer);
+
+                const card = document.querySelector(`.call-card[data-lap-id="${item.id}"]`);
+                if (card) {
+                    card.dataset.lapLat = item.lat;
+                    card.dataset.lapLng = item.lng;
+                    const pill = card.querySelector("[data-dist-pill]");
+                    if (pill) {
+                        pill.textContent = `${item.jarak_meter} m · ${TXT.eta_min_short_fmt.replace("{m}", item.eta_menit)}`;
+                    }
+                    const gLink = card.querySelector("[data-gmaps-link]");
+                    if (gLink) {
+                        gLink.href = `https://www.google.com/maps?q=${item.lat},${item.lng}`;
+                    }
+                }
+            });
+
+            if (liveSub) {
+                liveSub.textContent = TXT.live_map_tracking_fmt
+                    .replace("{name}", target.nama_pelapor)
+                    .replace("{d}", target.jarak_meter)
+                    .replace("{m}", target.eta_menit);
+            }
+
+            if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+                gambarRuteKePelapor(pLat, pLng, target.lat, target.lng);
+                if (!firstFitDone) {
+                    const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
+                    pmap.fitBounds(b, { padding: [46, 46], maxZoom: 18 });
+                    firstFitDone = true;
+                }
+            }
+        }
+
+        async function muatLiveTracking() {
+            try {
+                const resp = await fetch(apiLiveTrackingUrl, { headers: { Accept: "application/json" } });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                renderLiveData(data);
+            } catch (err) {}
+        }
+
+        muatLiveTracking();
+        setInterval(muatLiveTracking, 4000);
+        setTimeout(() => pmap.invalidateSize(), 250);
     })();
 </script>
 {% endblock %}

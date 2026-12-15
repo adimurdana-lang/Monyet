@@ -155,8 +155,25 @@
                     <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
                 </div>
 
-                <!-- Baris 1: Barang Utama & Warna Pakaian (Wajib) -->
+                <!-- Baris 1: Nama Pelapor, Barang Utama & Warna Pakaian (Wajib) -->
                 <div class="form-section">
+                    <div class="field-group">
+                        <label for="nama_pelapor" class="field-label">
+                            <span>{{ t.lbl_reporter_name }}</span>
+                            <span class="req-star" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            id="nama_pelapor"
+                            name="nama_pelapor"
+                            maxlength="60"
+                            class="form-input"
+                            placeholder="{{ t.ph_reporter_name }}"
+                            autocomplete="name"
+                            required
+                        >
+                    </div>
+
                     <div class="form-grid-2">
                         <div class="field-group" id="blok-barang">
                             <label for="select-barang" class="field-label">
@@ -291,11 +308,11 @@
 
                 <hr class="soft-divider">
 
-                <!-- Baris 3: Foto Situasi Ringkas (Opsional) -->
+                <!-- Baris 3: Foto Situasi Ringkas (Opsional, maks 3 foto) -->
                 <div class="form-section photo-upload-block">
                     <div class="section-head-row">
                         <h3>{{ t.sec_note_title }}</h3>
-                        <span class="section-opt-note">({{ t.optional_badge|lower }})</span>
+                        <span class="section-opt-note" id="photo-count-badge">({{ t.optional_badge|lower }} · 0/3)</span>
                     </div>
 
                     <p class="photo-hint-inline">{{ t.photo_note_html|safe }}</p>
@@ -306,7 +323,7 @@
                             id="foto"
                             name="foto"
                             accept="image/jpeg,image/png,image/webp"
-                            capture="environment"
+                            multiple
                         >
                         <div class="camera-empty" id="upload-placeholder">
                             <span class="camera-icon-circle" aria-hidden="true">
@@ -315,15 +332,13 @@
                                 </svg>
                             </span>
                             <div>
-                                <strong>{{ t.cam_cta }}</strong>
+                                <strong>{{ t.cam_cta_multi }}</strong>
                                 <span>{{ t.cam_formats }}</span>
                             </div>
                         </div>
-                        <div class="camera-preview" id="upload-preview" hidden>
-                            <img id="preview-img" alt="{{ t.lightbox_alt }}">
-                            <button type="button" id="btn-hapus-foto" class="btn-remove-photo">{{ t.btn_remove_photo }}</button>
-                        </div>
                     </label>
+                    <p id="photo-limit-warn" class="field-error" hidden>{{ t.cam_max_warn }}</p>
+                    <div class="photo-preview-grid" id="upload-preview-grid" hidden></div>
                 </div>
 
                 <div class="cta-wrap">
@@ -343,6 +358,10 @@
         <p class="modal-desc">{{ t.modal_sub_desc }}</p>
 
         <dl class="modal-summary">
+            <div>
+                <dt>{{ t.sum_reporter }}</dt>
+                <dd id="sum-nama">-</dd>
+            </div>
             <div>
                 <dt>{{ t.sum_loc }}</dt>
                 <dd id="sum-lokasi">-</dd>
@@ -1043,14 +1062,21 @@
         }
 
         const catatan = inputCatatan.value.trim();
-        const adaFoto = document.getElementById("foto").files && document.getElementById("foto").files.length > 0;
+        const namaInput = document.getElementById("nama_pelapor");
+        const namaPelapor = namaInput ? namaInput.value.trim() : "";
+        const jmlFoto = document.getElementById("foto").files ? document.getElementById("foto").files.length : 0;
 
+        const sumNamaEl = document.getElementById("sum-nama");
+        if (sumNamaEl) sumNamaEl.textContent = namaPelapor || "-";
         document.getElementById("sum-lokasi").textContent = infoPawangTerakhir
             ? `${infoAreaTerakhir} (${infoPawangTerakhir})`
             : (infoAreaTerakhir || "-");
         document.getElementById("sum-barang").textContent = barangItems.join(", ") || "-";
         document.getElementById("sum-pakaian").textContent = ciriList.length ? `${warnaText} · ${ciriList.join(", ")}` : warnaText;
-        document.getElementById("sum-tambahan").textContent = `${catatan || TXT.sum_no_landmark} · ${adaFoto ? TXT.sum_has_photo : TXT.sum_no_photo}`;
+        const fotoLabel = jmlFoto > 0
+            ? TXT.sum_photo_count_fmt.replace("{n}", jmlFoto)
+            : TXT.sum_no_photo;
+        document.getElementById("sum-tambahan").textContent = `${catatan || TXT.sum_no_landmark} · ${fotoLabel}`;
     }
 
     formLapor.addEventListener("submit", (e) => {
@@ -1110,33 +1136,75 @@
     }
 
     // ==========================================
-    // 3. PRATINJAU FOTO KAMERA
+    // 3. PRATINJAU MULTI-FOTO KAMERA (MAKS 3 FOTO)
     // ==========================================
+    const MAX_FOTO = 3;
     const inputFoto = document.getElementById("foto");
-    const uploadPlaceholder = document.getElementById("upload-placeholder");
-    const uploadPreview = document.getElementById("upload-preview");
-    const previewImg = document.getElementById("preview-img");
-    const btnHapusFoto = document.getElementById("btn-hapus-foto");
+    const uploadZone = document.getElementById("upload-zone");
+    const uploadPreviewGrid = document.getElementById("upload-preview-grid");
+    const photoCountBadge = document.getElementById("photo-count-badge");
+    const photoLimitWarn = document.getElementById("photo-limit-warn");
+    let fotoDipilih = [];
+
+    function sinkronkanInputFoto() {
+        if (typeof DataTransfer !== "undefined") {
+            const dt = new DataTransfer();
+            fotoDipilih.forEach((f) => dt.items.add(f));
+            inputFoto.files = dt.files;
+        }
+        if (photoCountBadge) {
+            photoCountBadge.textContent = `(${TXT.cam_count_fmt.replace("{n}", fotoDipilih.length)})`;
+        }
+        if (uploadZone) {
+            uploadZone.hidden = fotoDipilih.length >= MAX_FOTO;
+        }
+        if (!uploadPreviewGrid) return;
+        uploadPreviewGrid.innerHTML = "";
+        uploadPreviewGrid.hidden = fotoDipilih.length === 0;
+
+        fotoDipilih.forEach((file, idx) => {
+            const card = document.createElement("div");
+            card.className = "photo-thumb-item";
+            const img = document.createElement("img");
+            img.alt = `${TXT.lightbox_alt} ${idx + 1}`;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "photo-thumb-remove";
+            delBtn.setAttribute("aria-label", TXT.btn_remove_photo);
+            delBtn.textContent = "×";
+            delBtn.addEventListener("click", () => {
+                fotoDipilih.splice(idx, 1);
+                if (photoLimitWarn) photoLimitWarn.hidden = true;
+                sinkronkanInputFoto();
+            });
+
+            card.appendChild(img);
+            card.appendChild(delBtn);
+            uploadPreviewGrid.appendChild(card);
+        });
+    }
 
     inputFoto.addEventListener("change", () => {
-        const file = inputFoto.files && inputFoto.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            previewImg.src = e.target.result;
-            uploadPlaceholder.hidden = true;
-            uploadPreview.hidden = false;
-        };
-        reader.readAsDataURL(file);
-    });
-
-    btnHapusFoto.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        inputFoto.value = "";
-        previewImg.removeAttribute("src");
-        uploadPreview.hidden = true;
-        uploadPlaceholder.hidden = false;
+        const baru = Array.from(inputFoto.files || []);
+        if (!baru.length) return;
+        let melebihi = false;
+        baru.forEach((file) => {
+            if (fotoDipilih.length < MAX_FOTO) {
+                fotoDipilih.push(file);
+            } else {
+                melebihi = true;
+            }
+        });
+        if (photoLimitWarn) {
+            photoLimitWarn.hidden = !melebihi;
+        }
+        sinkronkanInputFoto();
     });
 
     // ==========================================

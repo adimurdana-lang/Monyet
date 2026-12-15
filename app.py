@@ -80,7 +80,7 @@ app.secret_key = _baca_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 
 if PRODUKSI:
     app.config["SESSION_COOKIE_SECURE"] = True
@@ -380,19 +380,33 @@ def kirim_laporan():
     ciri_pakaian = ", ".join(bagian_ciri)
 
     catatan = request.form.get("catatan", "").strip()
+    nama_pelapor = request.form.get("nama_pelapor", "").strip()[:60] or "Pengunjung"
 
-    # 9. Validasi upload foto opsional
-    foto_file = request.files.get("foto")
-    foto_filename, error_foto = keamanan.validasi_dan_simpan_foto(foto_file, UPLOAD_DIR)
-    if error_foto:
-        flash(error_foto, "error")
+    # 9. Validasi upload multi-foto opsional (maksimal 3 foto)
+    daftar_file_foto = [f for f in request.files.getlist("foto") if f and f.filename]
+    if len(daftar_file_foto) > Laporan.MAX_FOTO:
+        flash(f"Maksimal {Laporan.MAX_FOTO} foto yang dapat diunggah.", "error")
         return redirect(url_for("halaman_utama"))
+
+    foto_tersimpan: list[str] = []
+    for file_item in daftar_file_foto:
+        nama_simpan, error_foto = keamanan.validasi_dan_simpan_foto(file_item, UPLOAD_DIR)
+        if error_foto:
+            for lama in foto_tersimpan:
+                (UPLOAD_DIR / lama).unlink(missing_ok=True)
+            flash(error_foto, "error")
+            return redirect(url_for("halaman_utama"))
+        if nama_simpan:
+            foto_tersimpan.append(nama_simpan)
+
+    foto_filename = ",".join(foto_tersimpan) if foto_tersimpan else None
 
     # 10. Buat objek Pelapor (OOP) & simpan laporan + dispatch pawang terdekat
     pelapor = Pelapor(
         ip_address=ip_pelapor,
         warna_baju=warna_baju,
         ciri_pakaian=ciri_pakaian,
+        nama=nama_pelapor,
         perangkat_id=perangkat_id,
     )
     laporan = sistem.buat_laporan(
@@ -449,6 +463,10 @@ def api_status_laporan(laporan_id: int):
                 "status": detail["status"],
                 "id_pawang": detail["id_pawang"],
                 "nama_pawang": detail["nama_pawang"],
+                "nama_pelapor": detail["nama_pelapor"],
+                "lat": detail["lat"],
+                "lng": detail["lng"],
+                "pelapor_gps_live": detail["pelapor_gps_live"],
                 "pawang_lat": detail["pawang_lat"],
                 "pawang_lng": detail["pawang_lng"],
                 "pawang_gps_live": detail["pawang_gps_live"],
@@ -477,6 +495,26 @@ def api_status_laporan(laporan_id: int):
             }
         )
     return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
+
+
+@app.route("/api/status/<int:laporan_id>/lokasi", methods=["POST"])
+def api_update_lokasi_pelapor(laporan_id: int):
+    """Menerima koordinat GPS live dari pelapor agar petugas melihat pergerakan pelapor real-time."""
+    if not punya_laporan(laporan_id):
+        return jsonify({"ok": False, "error": "not_found"}), 404
+    if not csrf_valid():
+        return jsonify({"ok": False, "error": "csrf_invalid"}), 403
+
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    try:
+        lokasi = Lokasi(float(payload.get("lat", "")), float(payload.get("lng", "")))
+    except (TypeError, ValueError, AttributeError):
+        return jsonify({"ok": False, "error": "invalid_coordinates"}), 400
+
+    hasil = sistem.perbarui_lokasi_pelapor(laporan_id, lokasi)
+    if not hasil:
+        return jsonify({"ok": False, "error": "not_active"}), 404
+    return jsonify(hasil)
 
 
 @app.route("/foto/<nama>")
@@ -572,6 +610,7 @@ def _ringkas_tugas_menunggu(
     return [
         {
             "id": item["id"],
+            "nama_pelapor": item.get("nama_pelapor") or "Pengunjung",
             "jenis_barang": terjemahkan_nilai(item["jenis_barang"], lang),
             "warna_baju": terjemahkan_nilai(item["warna_baju"], lang),
             "ciri_pakaian": terjemahkan_nilai(item["ciri_pakaian"] or "", lang),
@@ -634,6 +673,47 @@ def api_update_lokasi_pawang():
 
     hasil = sistem.perbarui_lokasi_pawang(pawang, lokasi)
     return jsonify(hasil)
+
+
+@app.route("/petugas/api/live-tracking")
+def api_live_tracking_pawang():
+    """Mengembalikan posisi live petugas & seluruh laporan aktif di areanya untuk peta live dashboard."""
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return jsonify({"error": "unauthorized"}), 401
+    lang = ambil_bahasa()
+    daftar = sistem.ambil_laporan_untuk_pawang(pawang)
+    return jsonify(
+        {
+            "pawang": {
+                "id": pawang.id,
+                "nama": pawang.nama,
+                "lat": pawang.posisi.lat,
+                "lng": pawang.posisi.lng,
+                "gps_live": sistem.gps_masih_aktif(pawang.gps_updated_at),
+                "status": pawang.status,
+                "area_tugas": pawang.area_tugas,
+            },
+            "laporan": [
+                {
+                    "id": item["id"],
+                    "status": item["status"],
+                    "nama_pelapor": item.get("nama_pelapor") or "Pengunjung",
+                    "jenis_barang": terjemahkan_nilai(item["jenis_barang"], lang),
+                    "warna_baju": terjemahkan_nilai(item["warna_baju"], lang),
+                    "ciri_pakaian": terjemahkan_nilai(item.get("ciri_pakaian") or "", lang),
+                    "catatan": item.get("catatan") or "",
+                    "lat": item["lat"],
+                    "lng": item["lng"],
+                    "jarak_meter": round(item["jarak_sekarang"]),
+                    "eta_menit": item["eta_menit"],
+                    "pelapor_gps_live": bool(item.get("pelapor_gps_live")),
+                    "ditugaskan_ke_saya": item["id_pawang"] == pawang.id,
+                }
+                for item in daftar
+            ],
+        }
+    )
 
 
 @app.route("/petugas/api/versi")
