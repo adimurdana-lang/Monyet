@@ -293,6 +293,8 @@ TEXTS = {
         "gps_user_live": "Lokasi Anda dibagikan live ke petugas",
         "btn_test_vib": "Aktifkan Getar",
         "vib_ready": "Getar aktif",
+        "btn_open_camera": "Buka Kamera",
+        "btn_pick_gallery": "Pilih dari Galeri",
     },
     "en": {
         # Global & Nav
@@ -540,6 +542,8 @@ TEXTS = {
         "gps_user_live": "Your live location is being shared with the handler",
         "btn_test_vib": "Enable Vibrate",
         "vib_ready": "Vibrate ready",
+        "btn_open_camera": "Open Camera",
+        "btn_pick_gallery": "Choose Gallery",
     },
 }
 
