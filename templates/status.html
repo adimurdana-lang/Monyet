@@ -225,7 +225,7 @@
                 </a>
                 {% if laporan.status in ('menunggu', 'diproses') %}
                     <form
-                        action="{{ url_for('batal_laporan', laporan_id=laporan.id) }}"
+                        action="{{ url_for('batal_laporan') }}"
                         method="POST"
                         onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });"
                     >
@@ -726,6 +726,7 @@
 <script>
     const statusAwal = {{ laporan.status|tojson }};
     const pawangAwal = {{ laporan.id_pawang|tojson }};
+    const csrfStatusTok = {{ csrf_token|tojson }};
     let kanalSyncStatus = null;
     try {
         if (typeof BroadcastChannel === "function") {
@@ -746,8 +747,12 @@
         if (!paksa && document.hidden) return;
         sedangCekStatus = true;
         try {
-            const resp = await fetch("{{ url_for('api_status_laporan', laporan_id=laporan.id) }}", {
-                headers: { Accept: "application/json" }
+            const resp = await fetch("{{ url_for('api_status_laporan') }}", {
+                method: "POST",
+                headers: {
+                    "X-CSRF-Token": csrfStatusTok,
+                    Accept: "application/json"
+                }
             });
             if (!resp.ok) return;
             const d = await resp.json();
@@ -782,7 +787,7 @@
     (function initPelaporLiveGps() {
         if (!navigator.geolocation) return;
         const csrfTok = {{ csrf_token|tojson }};
-        const urlUpdate = {{ url_for('api_update_lokasi_pelapor', laporan_id=laporan.id)|tojson }};
+        const urlUpdate = {{ url_for('api_update_lokasi_pelapor')|tojson }};
         const liveNote = document.getElementById("user-gps-live-note");
         let lastLat = null;
         let lastLng = null;

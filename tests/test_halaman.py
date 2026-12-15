@@ -9,7 +9,7 @@ def test_halaman_utama_memuat_leaflet_dengan_sri(app):
 def test_status_dan_dashboard_dirender(app):
     a = buat_klien(app)
     id_a = id_dari_redirect(kirim_laporan(a, foto=PNG_KECIL))
-    status = a.get(f"/status/{id_a}").get_data(as_text=True)
+    status = a.get("/status").get_data(as_text=True)
     assert "/foto/" in status and "/static/uploads/" not in status
 
     pawang = login_pawang(app)
@@ -57,7 +57,7 @@ def test_form_dropdown_dan_kirim_multi_barang(app):
     )
     id_single = id_dari_redirect(resp_single)
     assert id_single is not None
-    status_single = klien.get(f"/status/{id_single}").get_data(as_text=True)
+    status_single = klien.get("/status").get_data(as_text=True)
     assert "Kacamata" in status_single
     assert "Biru" in status_single
     assert "Kaos" in status_single
@@ -78,7 +78,7 @@ def test_form_dropdown_dan_kirim_multi_barang(app):
     )
     id_multi = id_dari_redirect(resp_multi)
     assert id_multi is not None
-    status_multi = klien2.get(f"/status/{id_multi}").get_data(as_text=True)
+    status_multi = klien2.get("/status").get_data(as_text=True)
     assert "HP, Lainnya (Dompet kulit)" in status_multi
     assert "Kemeja, Bawa Ransel" in status_multi
 
@@ -92,8 +92,11 @@ def test_halaman_status_kosong_dan_redirect_aktif(app):
     id_lapor = id_dari_redirect(kirim_laporan(klien))
     assert id_lapor is not None
     aktif = klien.get("/status")
-    assert aktif.status_code == 302
-    assert aktif.headers["Location"].endswith(f"/status/{id_lapor}")
+    assert aktif.status_code == 200
+    assert "Estimasi waktu tiba" in aktif.get_data(as_text=True)
+    tolak_id = klien.get(f"/status/{id_lapor}")
+    assert tolak_id.status_code == 302
+    assert tolak_id.headers["Location"] in ("/", "http://localhost/")
 
 
 def test_perhitungan_eta_dan_rute_biru(app):
@@ -130,19 +133,19 @@ def test_perhitungan_eta_dan_rute_biru(app):
     assert all(isinstance(p["eta_menit"], int) for p in data_cek["daftar_pawang"])
 
     id_lapor = id_dari_redirect(kirim_laporan(klien))
-    api_st = klien.get(f"/api/status/{id_lapor}").get_json()
+    api_st = klien.post("/api/status", headers={"X-CSRF-Token": csrf(klien)}).get_json()
     assert isinstance(api_st["eta_menit"], int)
     assert api_st["eta_sisa_menit"] == api_st["eta_menit"]
     assert api_st["eta_jam_tiba"] is not None
 
-    html_st = klien.get(f"/status/{id_lapor}").get_data(as_text=True)
+    html_st = klien.get("/status").get_data(as_text=True)
     assert "Estimasi waktu tiba" in html_st
     assert "ambilRuteJalanKaki" in html_st
     assert "#2563eb" in html_st
 
     pawang = login_pawang(app)
     pawang.post(f"/petugas/aksi/{id_lapor}", data={"csrf_token": csrf(pawang), "aksi": "ambil"})
-    api_st2 = klien.get(f"/api/status/{id_lapor}").get_json()
+    api_st2 = klien.post("/api/status", headers={"X-CSRF-Token": csrf(klien)}).get_json()
     assert api_st2["status"] == "diproses"
     assert isinstance(api_st2["eta_detik_total"], int)
     assert isinstance(api_st2["eta_berlalu_detik"], int)

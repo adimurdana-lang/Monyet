@@ -29,7 +29,7 @@
 </button>
 {% endmacro %}
 
-{% macro visitor_nav(t, last_laporan_id, active_endpoint) %}
+{% macro visitor_nav(t, ada_laporan_aktif, active_endpoint) %}
 <nav class="floating-nav" aria-label="{{ t.nav_label }}">
     <a
         href="{{ url_for('halaman_utama') }}"
@@ -43,15 +43,15 @@
     </a>
 
     <a
-        href="{{ url_for('status_laporan', laporan_id=last_laporan_id) if last_laporan_id else url_for('status_kosong') }}"
-        class="float-nav-item {% if active_endpoint in ('status_laporan', 'status_kosong') %}is-active{% endif %}"
+        href="{{ url_for('halaman_status') }}"
+        class="float-nav-item {% if active_endpoint == 'halaman_status' %}is-active{% endif %}"
     >
         <span class="nav-badge-wrap">
             <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
                 <circle cx="12" cy="11" r="2.5"/>
             </svg>
-            {% if last_laporan_id %}
+            {% if ada_laporan_aktif %}
                 <i class="nav-live-dot" aria-hidden="true"></i>
             {% endif %}
         </span>
