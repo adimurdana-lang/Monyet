@@ -180,98 +180,154 @@ def test_produksi_tanpa_password_awal_tidak_membuat_akun_demo(tmp_path):
 def test_produksi_dengan_password_awal(tmp_path):
     hasil = _impor_app(tmp_path, FLASK_SECRET_KEY="x" * 64, PAWANG_PASSWORD_AWAL="rahasia-panjang-123")
     assert hasil.returncode == 0, hasil.stderr
-    assert hasil.stdout.split() == ["0", "6"]
+    assert hasil.stdout.split() == ["0", "5"]
 
 
-def test_area_undiksha_denpasar_geofencing_dan_pawang(app):
+def test_area_undiksha_denpasar_hanya_adi_murdana(app):
     klien = buat_klien(app, ip="36.80.6.6")
     resp = klien.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865")
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["valid"] is True
     assert data["area_kode"] == "undiksha"
-    assert len(data["daftar_pawang"]) == 2
-    assert data["pawang_terdekat"]["nama"] == "I Putu Gede"
+    assert len(data["daftar_pawang"]) == 1
+    assert data["pawang_terdekat"]["nama"] == "Adi Murdana"
 
     # Titik luar area Denpasar Utara tetap ditolak geofencing
     luar = klien.get("/api/cek-lokasi?lat=-8.6500&lng=115.2167").get_json()
     assert luar["valid"] is False
 
 
-def test_pawang_gps_live_dan_komang_otw_realtime(app):
+def test_live_tracking_dua_arah_nama_pelapor_dan_multi_foto(app):
+    import io
+
     # Belum login -> 401
     tamu = buat_klien(app, ip="36.80.7.1")
     assert tamu.post("/petugas/api/lokasi", json={"lat": -8.70525, "lng": 115.21944}).status_code == 401
+    assert tamu.get("/petugas/api/live-tracking").status_code == 401
 
-    # Komang login dan kirim GPS tanpa CSRF -> 403
-    komang = login_pawang(app, "komang_undiksha", ip="10.9.9.11")
-    assert komang.post("/petugas/api/lokasi", json={"lat": -8.70525, "lng": 115.21944}).status_code == 403
+    # Adi Murdana login dan kirim GPS tanpa CSRF -> 403
+    adi = login_pawang(app, "adi_undiksha", ip="10.9.9.11")
+    assert adi.post("/petugas/api/lokasi", json={"lat": -8.70525, "lng": 115.21944}).status_code == 403
 
-    tok = csrf(komang)
+    tok_adi = csrf(adi)
     # Koordinat tidak valid -> 400
     assert (
-        komang.post(
+        adi.post(
             "/petugas/api/lokasi",
             json={"lat": 999, "lng": 115.21944},
-            headers={"X-CSRF-Token": tok},
+            headers={"X-CSRF-Token": tok_adi},
         ).status_code
         == 400
     )
 
-    # Komang aktifkan GPS live dari Lapangan Pegok (lebih jauh dari Putu yg offline di Auditorium)
-    res_gps = komang.post(
+    # Adi aktifkan GPS live dari Lapangan Pegok
+    res_gps = adi.post(
         "/petugas/api/lokasi",
         json={"lat": -8.70525, "lng": 115.21944},
-        headers={"X-CSRF-Token": tok},
+        headers={"X-CSRF-Token": tok_adi},
     )
     assert res_gps.status_code == 200
     assert res_gps.get_json()["dalam_area"] is True
 
-    # User di Auditorium Undiksha melapor -> otomatis diprioritaskan ke Komang (GPS live aktif)
+    # 4 foto ditolak (maks 3 foto)
     pelapor = buat_klien(app, ip="36.80.7.2")
-    cek = pelapor.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865").get_json()
-    assert cek["valid"] is True
-    assert cek["pawang_terdekat"]["nama"] == "I Komang Adi"
-    assert any(p["nama"] == "I Komang Adi" and p["gps_live"] is True for p in cek["daftar_pawang"])
-
-    resp_lapor = pelapor.post(
+    tok_user = csrf(pelapor)
+    resp_4foto = pelapor.post(
         "/lapor",
         data={
-            "csrf_token": csrf(pelapor),
+            "csrf_token": tok_user,
             "website": "",
+            "nama_pelapor": "Budi Santoso",
             "jenis_barang": "HP",
             "warna_baju": "Hitam",
             "lat": "-8.70595",
             "lng": "115.21865",
+            "foto": [
+                (io.BytesIO(PNG_KECIL), f"f{i}.png") for i in range(4)
+            ],
         },
         content_type="multipart/form-data",
     )
-    id_lap = id_dari_redirect(resp_lapor)
+    assert id_dari_redirect(resp_4foto) is None
+
+    # 3 foto diterima beserta nama pelapor
+    resp_3foto = pelapor.post(
+        "/lapor",
+        data={
+            "csrf_token": tok_user,
+            "website": "",
+            "nama_pelapor": "Budi Santoso",
+            "jenis_barang": "HP",
+            "warna_baju": "Hitam",
+            "lat": "-8.70595",
+            "lng": "115.21865",
+            "foto": [
+                (io.BytesIO(PNG_KECIL), f"f{i}.png") for i in range(3)
+            ],
+        },
+        content_type="multipart/form-data",
+    )
+    id_lap = id_dari_redirect(resp_3foto)
     assert id_lap is not None
 
-    # Komang klik Menuju lokasi (OTW)
-    komang.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": tok, "aksi": "ambil"})
+    from app import database
+    from models import Laporan
+
+    with database.get_koneksi() as conn:
+        foto_raw = conn.execute("SELECT foto_filename FROM laporan WHERE id = ?", (id_lap,)).fetchone()[0]
+    daftar_foto = Laporan.parse_daftar_foto(foto_raw)
+    assert len(daftar_foto) == 3
+    for fn in daftar_foto:
+        assert pelapor.get(f"/foto/{fn}").status_code == 200
+        assert adi.get(f"/foto/{fn}").status_code == 200
+        assert tamu.get(f"/foto/{fn}").status_code == 404
+
+    # Nama pelapor tampil di halaman status & dashboard petugas
+    assert "Budi Santoso" in pelapor.get(f"/status/{id_lap}").get_data(as_text=True)
+    assert "Budi Santoso" in adi.get("/petugas/dashboard").get_data(as_text=True)
+
+    # User pindah lokasi -> update live tracking ke backend
+    assert (
+        tamu.post(
+            f"/api/status/{id_lap}/lokasi",
+            json={"lat": -8.70560, "lng": 115.21890},
+            headers={"X-CSRF-Token": csrf(tamu)},
+        ).status_code
+        == 404
+    )
+    res_user_move = pelapor.post(
+        f"/api/status/{id_lap}/lokasi",
+        json={"lat": -8.70560, "lng": 115.21890},
+        headers={"X-CSRF-Token": tok_user},
+    )
+    assert res_user_move.status_code == 200
+
+    # Peta live di dashboard pawang langsung menerima koordinat terbaru user & nama pelapor
+    live_dash = adi.get("/petugas/api/live-tracking").get_json()
+    assert live_dash["pawang"]["nama"] == "Adi Murdana"
+    assert live_dash["pawang"]["gps_live"] is True
+    assert len(live_dash["laporan"]) == 1
+    assert live_dash["laporan"][0]["nama_pelapor"] == "Budi Santoso"
+    assert abs(live_dash["laporan"][0]["lat"] - (-8.70560)) < 1e-6
+    assert abs(live_dash["laporan"][0]["lng"] - 115.21890) < 1e-6
+
+    # Adi ambil laporan & bergerak mendekat -> user menerima posisi live terbaru Adi
+    adi.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": tok_adi, "aksi": "ambil"})
     st_awal = pelapor.get(f"/api/status/{id_lap}").get_json()
     assert st_awal["status"] == "diproses"
     assert st_awal["pawang_gps_live"] is True
-    assert st_awal["nama_pawang"] == "I Komang Adi"
-    jarak_awal = st_awal["jarak_pawang"]
 
-    # Komang berjalan makin dekat ke user -> posisi & jarak di /api/status/<id> ikut berubah live
-    res_gerak = komang.post(
+    adi.post(
         "/petugas/api/lokasi",
-        json={"lat": -8.70585, "lng": 115.21868},
-        headers={"X-CSRF-Token": tok},
+        json={"lat": -8.70555, "lng": 115.21895},
+        headers={"X-CSRF-Token": tok_adi},
     )
-    assert res_gerak.status_code == 200
     st_gerak = pelapor.get(f"/api/status/{id_lap}").get_json()
-    assert st_gerak["pawang_gps_live"] is True
-    assert abs(st_gerak["pawang_lat"] - (-8.70585)) < 1e-6
-    assert abs(st_gerak["pawang_lng"] - 115.21868) < 1e-6
-    assert st_gerak["jarak_pawang"] < jarak_awal
+    assert st_gerak["jarak_pawang"] < st_awal["jarak_pawang"]
 
-    # Saat Komang logout, GPS live otomatis nonaktif
-    komang.post("/petugas/logout", data={"csrf_token": tok})
+    # Saat Adi logout, GPS live otomatis nonaktif
+    adi.post("/petugas/logout", data={"csrf_token": tok_adi})
     st_after = pelapor.get(f"/api/status/{id_lap}").get_json()
     assert st_after["pawang_gps_live"] is False
 

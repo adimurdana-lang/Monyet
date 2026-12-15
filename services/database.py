@@ -9,9 +9,10 @@ DATA_PAWANG_AWAL = [
     ("I Wayan Darma", "wayan_uluwatu", "uluwatu", "Pos Pintu Masuk & Parkir Uluwatu", -8.8275, 115.0878),
     ("I Nyoman Putra", "nyoman_sangeh", "sangeh", "Pos Pura Bukit Sari Sangeh", -8.4815, 115.2068),
     ("I Ketut Arta", "ketut_sangeh", "sangeh", "Pos Gerbang Hutan Sangeh", -8.4834, 115.2053),
-    ("I Putu Gede", "putu_undiksha", "undiksha", "Pos Auditorium Undiksha Denpasar", -8.70585, 115.21855),
-    ("I Komang Adi", "komang_undiksha", "undiksha", "Pos Lapangan Pegok Sesetan", -8.70530, 115.21935),
+    ("Adi Murdana", "adi_undiksha", "undiksha", "Pos Kampus Undiksha Denpasar", -8.70585, 115.21865),
 ]
+
+PAWANG_DIHAPUS = ("putu_undiksha", "komang_undiksha")
 
 
 class Database:
@@ -29,6 +30,7 @@ class Database:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._inisialisasi_tabel()
         self._migrasi_kolom()
+        self._bersihkan_pawang_lama()
         if password_awal_pawang:
             self._isi_data_awal_pawang(password_awal_pawang)
 
@@ -61,6 +63,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS laporan (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     area_wisata TEXT NOT NULL,
+                    nama_pelapor TEXT NOT NULL DEFAULT 'Pengunjung',
                     jenis_barang TEXT NOT NULL,
                     warna_baju TEXT NOT NULL,
                     ciri_pakaian TEXT DEFAULT '',
@@ -68,6 +71,7 @@ class Database:
                     foto_filename TEXT,
                     lat REAL NOT NULL,
                     lng REAL NOT NULL,
+                    pelapor_gps_updated_at TEXT,
                     ip_pelapor TEXT NOT NULL,
                     perangkat_id TEXT,
                     id_pawang INTEGER,
@@ -98,6 +102,7 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     laporan_id INTEGER NOT NULL,
                     area_wisata TEXT NOT NULL,
+                    nama_pelapor TEXT NOT NULL DEFAULT 'Pengunjung',
                     jenis_barang TEXT NOT NULL,
                     warna_baju TEXT NOT NULL,
                     ciri_pakaian TEXT DEFAULT '',
@@ -136,8 +141,15 @@ class Database:
         """Menambah kolom baru pada database lama yang dibuat sebelum kolom tersebut ada."""
         kolom_baru = {
             "pawang": [("gps_updated_at", "TEXT")],
-            "laporan": [("perangkat_id", "TEXT")],
-            "log_selesai": [("perangkat_id", "TEXT")],
+            "laporan": [
+                ("perangkat_id", "TEXT"),
+                ("nama_pelapor", "TEXT NOT NULL DEFAULT 'Pengunjung'"),
+                ("pelapor_gps_updated_at", "TEXT"),
+            ],
+            "log_selesai": [
+                ("perangkat_id", "TEXT"),
+                ("nama_pelapor", "TEXT NOT NULL DEFAULT 'Pengunjung'"),
+            ],
             "riwayat_batal": [("perangkat_id", "TEXT")],
             "blokir_ip": [("perangkat_id", "TEXT"), ("area_wisata", "TEXT")],
         }
@@ -148,8 +160,21 @@ class Database:
                     if nama not in ada:
                         conn.execute(f"ALTER TABLE {tabel} ADD COLUMN {nama} {tipe};")
 
+    def _bersihkan_pawang_lama(self) -> None:
+        """Menghapus akun pawang Undiksha lama yang digantikan oleh Adi Murdana (adi_undiksha)."""
+        placeholders = ",".join("?" for _ in PAWANG_DIHAPUS)
+        with self.get_koneksi() as conn:
+            conn.execute(
+                f"UPDATE laporan SET id_pawang = NULL WHERE id_pawang IN (SELECT id FROM pawang WHERE username IN ({placeholders}));",
+                PAWANG_DIHAPUS,
+            )
+            conn.execute(
+                f"DELETE FROM pawang WHERE username IN ({placeholders});",
+                PAWANG_DIHAPUS,
+            )
+
     def _isi_data_awal_pawang(self, password: str) -> None:
-        """Mengisi 6 akun pawang (2 Uluwatu, 2 Sangeh, 2 Undiksha Denpasar) bila username belum ada."""
+        """Mengisi 5 akun pawang (2 Uluwatu, 2 Sangeh, 1 Undiksha Denpasar) bila username belum ada."""
         with self.get_koneksi() as conn:
             password_hash = generate_password_hash(password)
             conn.executemany(

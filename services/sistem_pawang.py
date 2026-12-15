@@ -32,9 +32,10 @@ class SistemPawang:
     def _hapus_file_foto(self, foto_filename: str | None) -> None:
         if not foto_filename or not self._upload_dir:
             return
-        target = self._upload_dir / foto_filename
-        if target.exists() and target.is_file():
-            target.unlink(missing_ok=True)
+        for nama in Laporan.parse_daftar_foto(foto_filename):
+            target = self._upload_dir / nama
+            if target.exists() and target.is_file():
+                target.unlink(missing_ok=True)
 
     PAWANG_GPS_AKTIF_MENIT = 5
 
@@ -65,9 +66,15 @@ class SistemPawang:
 
     @staticmethod
     def _row_ke_laporan(row) -> Laporan:
+        nama_pelapor = (
+            row["nama_pelapor"]
+            if "nama_pelapor" in row.keys() and row["nama_pelapor"]
+            else "Pengunjung"
+        )
         return Laporan(
             laporan_id=row["id"],
             area_wisata=row["area_wisata"],
+            nama_pelapor=nama_pelapor,
             jenis_barang=row["jenis_barang"],
             warna_baju=row["warna_baju"],
             ciri_pakaian=row["ciri_pakaian"] or "",
@@ -172,6 +179,7 @@ class SistemPawang:
     ) -> Laporan:
         laporan = Laporan(
             area_wisata=area_wisata,
+            nama_pelapor=pelapor.nama,
             jenis_barang=jenis_barang,
             warna_baju=pelapor.warna_baju,
             ciri_pakaian=pelapor.ciri_pakaian,
@@ -193,14 +201,15 @@ class SistemPawang:
             cursor = conn.execute(
                 """
                 INSERT INTO laporan (
-                    area_wisata, jenis_barang, warna_baju, ciri_pakaian, catatan, foto_filename,
-                    lat, lng, ip_pelapor, perangkat_id, id_pawang, jarak_pawang, status,
-                    created_at, updated_at
+                    area_wisata, nama_pelapor, jenis_barang, warna_baju, ciri_pakaian, catatan,
+                    foto_filename, lat, lng, pelapor_gps_updated_at, ip_pelapor, perangkat_id,
+                    id_pawang, jarak_pawang, status, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     laporan.area_wisata,
+                    laporan.nama_pelapor,
                     laporan.jenis_barang,
                     laporan.warna_baju,
                     laporan.ciri_pakaian,
@@ -208,6 +217,7 @@ class SistemPawang:
                     laporan.foto_filename,
                     laporan.lokasi_kejadian.lat,
                     laporan.lokasi_kejadian.lng,
+                    waktu,
                     laporan.ip_pelapor,
                     laporan.perangkat_id,
                     laporan.id_pawang,
@@ -219,6 +229,52 @@ class SistemPawang:
             )
             laporan.id = cursor.lastrowid
         return laporan
+
+    def perbarui_lokasi_pelapor(self, laporan_id: int, lokasi: Lokasi) -> dict | None:
+        """
+        Memperbarui koordinat GPS live dari pelapor saat pelapor berpindah lokasi,
+        serta menghitung ulang jarak ke pawang tanpa mengubah updated_at agar
+        dashboard petugas tidak reload penuh.
+        """
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                """
+                SELECT l.id, l.status, l.updated_at, l.id_pawang,
+                       p.lat AS pawang_lat, p.lng AS pawang_lng,
+                       p.gps_updated_at AS pawang_gps_updated_at
+                FROM laporan l
+                LEFT JOIN pawang p ON l.id_pawang = p.id
+                WHERE l.id = ? AND l.status IN ('menunggu', 'diproses');
+                """,
+                (laporan_id,),
+            ).fetchone()
+            if not row:
+                return None
+
+            waktu = sekarang_iso()
+            jarak_baru = None
+            if row["pawang_lat"] is not None and row["pawang_lng"] is not None:
+                jarak_baru = Lokasi(row["pawang_lat"], row["pawang_lng"]).hitung_jarak_ke(lokasi)
+
+            conn.execute(
+                """
+                UPDATE laporan
+                SET lat = ?, lng = ?, pelapor_gps_updated_at = ?, jarak_pawang = COALESCE(?, jarak_pawang)
+                WHERE id = ?;
+                """,
+                (lokasi.lat, lokasi.lng, waktu, jarak_baru, laporan_id),
+            )
+
+        gps_live = self.gps_masih_aktif(row["pawang_gps_updated_at"])
+        eta = self.hitung_eta(jarak_baru, row["status"], row["updated_at"], gps_live=gps_live)
+        return {
+            "ok": True,
+            "lat": lokasi.lat,
+            "lng": lokasi.lng,
+            "pelapor_gps_updated_at": waktu,
+            "jarak_pawang": jarak_baru,
+            **eta,
+        }
 
     @staticmethod
     def hitung_eta(
@@ -284,8 +340,11 @@ class SistemPawang:
         if not row:
             return None
         data = dict(row)
+        data["nama_pelapor"] = data.get("nama_pelapor") or "Pengunjung"
+        data["daftar_foto"] = Laporan.parse_daftar_foto(data.get("foto_filename"))
         gps_live = self.gps_masih_aktif(data.get("pawang_gps_updated_at"))
         data["pawang_gps_live"] = gps_live
+        data["pelapor_gps_live"] = self.gps_masih_aktif(data.get("pelapor_gps_updated_at"))
         if data.get("pawang_lat") is not None and data.get("pawang_lng") is not None:
             data["jarak_pawang"] = Lokasi(
                 data["pawang_lat"], data["pawang_lng"]
@@ -325,8 +384,11 @@ class SistemPawang:
         data["pawang_lng"] = None
         data["pawang_gps_live"] = False
         data["pawang_gps_updated_at"] = None
+        data["pelapor_gps_live"] = False
+        data["nama_pelapor"] = data.get("nama_pelapor") or "Pengunjung"
         data["jarak_pawang"] = None
         data["foto_filename"] = None
+        data["daftar_foto"] = []
         data.update(self.hitung_eta(None, Laporan.STATUS_SELESAI))
         return data
 
@@ -396,6 +458,9 @@ class SistemPawang:
         hasil = []
         for row in rows:
             item = dict(row)
+            item["nama_pelapor"] = item.get("nama_pelapor") or "Pengunjung"
+            item["daftar_foto"] = Laporan.parse_daftar_foto(item.get("foto_filename"))
+            item["pelapor_gps_live"] = self.gps_masih_aktif(item.get("pelapor_gps_updated_at"))
             titik_laporan = Lokasi(row["lat"], row["lng"])
             jarak_skrg = pawang.posisi.hitung_jarak_ke(titik_laporan)
             item["jarak_sekarang"] = jarak_skrg
@@ -478,15 +543,16 @@ class SistemPawang:
                     conn.execute(
                         """
                         INSERT INTO log_selesai (
-                            laporan_id, area_wisata, jenis_barang, warna_baju, ciri_pakaian,
-                            catatan, lat, lng, ip_pelapor, perangkat_id, nama_pawang,
-                            created_at, selesai_at
+                            laporan_id, area_wisata, nama_pelapor, jenis_barang, warna_baju,
+                            ciri_pakaian, catatan, lat, lng, ip_pelapor, perangkat_id,
+                            nama_pawang, created_at, selesai_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                         """,
                         (
                             laporan.id,
                             row["area_wisata"],
+                            laporan.nama_pelapor,
                             row["jenis_barang"],
                             row["warna_baju"],
                             row["ciri_pakaian"] or "",
@@ -624,12 +690,15 @@ class SistemPawang:
     ) -> bool:
         """Foto hanya untuk pelapor pemilik laporan atau petugas di area laporan."""
         with self._db.get_koneksi() as conn:
-            row = conn.execute(
-                "SELECT id, area_wisata FROM laporan WHERE foto_filename = ? LIMIT 1;",
-                (foto_filename,),
-            ).fetchone()
-        if not row:
-            return False
-        if pawang and pawang.area_tugas == row["area_wisata"]:
-            return True
-        return row["id"] in laporan_saya
+            rows = conn.execute(
+                "SELECT id, area_wisata, foto_filename FROM laporan WHERE foto_filename LIKE ?;",
+                (f"%{foto_filename}%",),
+            ).fetchall()
+        for row in rows:
+            if foto_filename not in Laporan.parse_daftar_foto(row["foto_filename"]):
+                continue
+            if pawang and pawang.area_tugas == row["area_wisata"]:
+                return True
+            if row["id"] in laporan_saya:
+                return True
+        return False

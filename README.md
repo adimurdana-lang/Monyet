@@ -35,7 +35,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 
 ## Akun Petugas Demo (Pengujian Lokal)
 
-Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otomatis dibuat beserta 6 akun petugas demo dengan password **`pawang123`**. Di mode produksi akun demo ini **tidak** dibuat (lihat bagian *Deploy ke Server*).
+Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otomatis dibuat beserta 5 akun petugas demo dengan password **`pawang123`**. Di mode produksi akun demo ini **tidak** dibuat (lihat bagian *Deploy ke Server*).
 
 | Username | Password | Nama Petugas | Area Tugas | Pos Jaga |
 |---|---|---|---|---|
@@ -43,8 +43,7 @@ Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otoma
 | `wayan_uluwatu` | `pawang123` | I Wayan Darma | Uluwatu | Pos Pintu Masuk & Parkir Uluwatu |
 | `nyoman_sangeh` | `pawang123` | I Nyoman Putra | Sangeh | Pos Pura Bukit Sari Sangeh |
 | `ketut_sangeh` | `pawang123` | I Ketut Arta | Sangeh | Pos Gerbang Hutan Sangeh |
-| `putu_undiksha` | `pawang123` | I Putu Gede | Undiksha | Pos Auditorium Undiksha Denpasar |
-| `komang_undiksha` | `pawang123` | I Komang Adi | Undiksha | Pos Lapangan Pegok Sesetan |
+| `adi_undiksha` | `pawang123` | Adi Murdana | Undiksha | Pos Kampus Undiksha Denpasar |
 
 ---
 
