@@ -60,6 +60,14 @@
             {% if sedang_bertugas %}
                 <p class="duty-lock-note">{{ t.duty_lock_note }}</p>
             {% endif %}
+
+            <div class="pawang-gps-bar" id="pawang-gps-bar">
+                <div class="pawang-gps-info">
+                    <span class="pawang-gps-dot" aria-hidden="true"></span>
+                    <span id="pawang-gps-text">{{ t.gps_pawang_asking }}</span>
+                </div>
+                <button type="button" id="btn-pawang-gps" class="btn-gps-mini">{{ t.gps_pawang_btn }}</button>
+            </div>
         </section>
 
         <!-- Ringkasan Angka Area -->
@@ -89,13 +97,13 @@
         {% if daftar_laporan %}
             <div class="call-list">
                 {% for item in daftar_laporan %}
-                    <article class="call-card">
+                    <article class="call-card" data-lap-lat="{{ item.lat }}" data-lap-lng="{{ item.lng }}">
                         <div class="call-top">
                             <div>
                                 <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
                                 <h3>{{ opt_label(item.jenis_barang) }}</h3>
                             </div>
-                            <span class="dist-black-pill">{{ item.jarak_sekarang|round|int }} m · {{ t.eta_min_short_fmt.replace('{m}', item.eta_menit|string) }}</span>
+                            <span class="dist-black-pill" data-dist-pill>{{ item.jarak_sekarang|round|int }} m · {{ t.eta_min_short_fmt.replace('{m}', item.eta_menit|string) }}</span>
                         </div>
 
                         <div class="call-pills">
@@ -348,8 +356,15 @@
         inc_sub_fmt: {{ t.inc_sub_fmt|tojson }},
         shirt_prefix: {{ t.shirt_prefix|tojson }},
         inc_no_landmark: {{ t.inc_no_landmark|tojson }},
-        eta_min_short_fmt: {{ t.eta_min_short_fmt|tojson }}
+        eta_min_short_fmt: {{ t.eta_min_short_fmt|tojson }},
+        gps_pawang_asking: {{ t.gps_pawang_asking|tojson }},
+        gps_pawang_active: {{ t.gps_pawang_active|tojson }},
+        gps_pawang_outside: {{ t.gps_pawang_outside|tojson }},
+        gps_pawang_denied: {{ t.gps_pawang_denied|tojson }},
+        gps_pawang_unsup: {{ t.gps_pawang_unsup|tojson }}
     };
+    const csrfTokenDash = {{ csrf_token|tojson }};
+    const apiLokasiPawangUrl = {{ url_for('api_update_lokasi_pawang')|tojson }};
     const versiAwal = {{ versi|tojson }};
     const pawangId = {{ pawang.id|tojson }};
     const pawangSiapAwal = {{ pawang_siap|tojson }};
@@ -508,5 +523,109 @@
             }
         } catch (err) {}
     }, 4000);
+
+    // ==========================================
+    // PELACAKAN GPS LIVE PETUGAS (OTW REAL-TIME)
+    // ==========================================
+    (function initPawangGps() {
+        const gpsBar = document.getElementById("pawang-gps-bar");
+        const gpsText = document.getElementById("pawang-gps-text");
+        const btnGps = document.getElementById("btn-pawang-gps");
+        if (!gpsBar || !gpsText) return;
+
+        let lastSentLat = null;
+        let lastSentLng = null;
+        let lastSentMs = 0;
+        let watchId = null;
+
+        function jarakMeter(lat1, lng1, lat2, lng2) {
+            const R = 6371000;
+            const dLat = ((lat2 - lat1) * Math.PI) / 180;
+            const dLng = ((lng2 - lng1) * Math.PI) / 180;
+            const a =
+                Math.sin(dLat / 2) ** 2 +
+                Math.cos((lat1 * Math.PI) / 180) *
+                    Math.cos((lat2 * Math.PI) / 180) *
+                    Math.sin(dLng / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function perbaruiJarakKartu(lat, lng) {
+            document.querySelectorAll(".call-card[data-lap-lat][data-lap-lng]").forEach((card) => {
+                const lLat = Number(card.dataset.lapLat);
+                const lLng = Number(card.dataset.lapLng);
+                const pill = card.querySelector("[data-dist-pill]");
+                if (!pill || !Number.isFinite(lLat) || !Number.isFinite(lLng)) return;
+                const d = Math.round(jarakMeter(lat, lng, lLat, lLng));
+                const eta = Math.max(1, Math.ceil((d * 1.25) / (1.35 * 60)));
+                pill.textContent = `${d} m · ${TXT.eta_min_short_fmt.replace("{m}", eta)}`;
+            });
+        }
+
+        async function kirimLokasiPawang(lat, lng, force) {
+            const now = Date.now();
+            if (!force && lastSentLat !== null && lastSentLng !== null) {
+                const moved = jarakMeter(lastSentLat, lastSentLng, lat, lng);
+                if (moved < 3 && now - lastSentMs < 5000) return;
+            }
+            lastSentLat = lat;
+            lastSentLng = lng;
+            lastSentMs = now;
+            perbaruiJarakKartu(lat, lng);
+
+            try {
+                const resp = await fetch(apiLokasiPawangUrl, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": csrfTokenDash,
+                        Accept: "application/json"
+                    },
+                    body: JSON.stringify({ lat, lng, csrf_token: csrfTokenDash })
+                });
+                if (!resp.ok) return;
+                const res = await resp.json();
+                gpsBar.classList.remove("is-err");
+                gpsBar.classList.add("is-live");
+                gpsText.textContent = res.dalam_area
+                    ? `${TXT.gps_pawang_active} (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+                    : `${TXT.gps_pawang_outside} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+            } catch (err) {}
+        }
+
+        function onGpsError() {
+            gpsBar.classList.remove("is-live");
+            gpsBar.classList.add("is-err");
+            gpsText.textContent = TXT.gps_pawang_denied;
+        }
+
+        function mulaiWatch(forceFirst) {
+            if (!navigator.geolocation) {
+                gpsBar.classList.add("is-err");
+                gpsText.textContent = TXT.gps_pawang_unsup;
+                return;
+            }
+            gpsBar.classList.remove("is-err");
+            gpsText.textContent = TXT.gps_pawang_asking;
+            navigator.geolocation.getCurrentPosition(
+                (pos) => kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, true),
+                onGpsError,
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: 3000 }
+            );
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+            }
+            watchId = navigator.geolocation.watchPosition(
+                (pos) => kirimLokasiPawang(pos.coords.latitude, pos.coords.longitude, false),
+                () => {},
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
+            );
+        }
+
+        if (btnGps) {
+            btnGps.addEventListener("click", () => mulaiWatch(true));
+        }
+        mulaiWatch(true);
+    })();
 </script>
 {% endblock %}

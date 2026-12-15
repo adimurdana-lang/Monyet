@@ -243,8 +243,9 @@
         const TXT_STATUS = {{ t|tojson }};
         const userLat = {{ laporan.lat }};
         const userLng = {{ laporan.lng }};
-        const pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
-        const pawangLng = {{ laporan.pawang_lng if laporan.pawang_lng is not none else 'null' }};
+        let pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
+        let pawangLng = {{ laporan.pawang_lng if laporan.pawang_lng is not none else 'null' }};
+        let pawangGpsLive = {{ (laporan.pawang_gps_live or False)|tojson }};
         const pawangNama = {{ (laporan.nama_pawang or '')|tojson }};
         const labelTitikmu = {{ t.map_your_point|tojson }};
         const statusLaporan = {{ laporan.status|tojson }};
@@ -578,7 +579,7 @@
             };
 
             const renderRouteState = (withDrawIn = false) => {
-                if (statusLaporan === "diproses" && etaDetikTotal) {
+                if (statusLaporan === "diproses" && etaDetikTotal && !pawangGpsLive) {
                     updateMovingFrame();
                 } else {
                     routeLayer.clearLayers();
@@ -587,8 +588,62 @@
                         drawIn: withDrawIn,
                         connectors: activeRoute.connectors
                     });
-                    if (etaDistEl && activeRoute.isRealRoute) {
+                    if (etaDistEl && activeRoute.isRealRoute && !pawangGpsLive) {
                         etaDistEl.textContent = `${activeRoute.distance} m`;
+                    }
+                }
+            };
+
+            let lastLiveRouteLat = pawangLat;
+            let lastLiveRouteLng = pawangLng;
+
+            window._updatePawangLive = (d) => {
+                if (d.pawang_lat == null || d.pawang_lng == null) return;
+                const newLat = Number(d.pawang_lat);
+                const newLng = Number(d.pawang_lng);
+                if (!Number.isFinite(newLat) || !Number.isFinite(newLng)) return;
+
+                pawangGpsLive = Boolean(d.pawang_gps_live);
+                const moved = jarakMeterDuaTitik(pawangLat, pawangLng, newLat, newLng);
+                pawangLat = newLat;
+                pawangLng = newLng;
+
+                if (pawangGpsLive) {
+                    pawangMarker.setLatLng([newLat, newLng]);
+                    const jarakLive = d.jarak_pawang != null
+                        ? Math.round(Number(d.jarak_pawang))
+                        : Math.round(jarakMeterDuaTitik(newLat, newLng, userLat, userLng));
+                    const etaSisa = d.eta_sisa_menit != null ? d.eta_sisa_menit : d.eta_menit;
+
+                    const distText = TXT_STATUS.eta_live_dist_fmt.replace("{d}", jarakLive);
+                    if (etaDistEl) etaDistEl.textContent = distText;
+                    if (etaMinEl && etaSisa != null) {
+                        etaMinEl.textContent = TXT_STATUS.eta_min_short_fmt.replace("{m}", Math.max(1, etaSisa));
+                    }
+                    if (statusLaporan === "diproses") {
+                        const teksEta = jarakLive < 20 || etaSisa === 0
+                            ? TXT_STATUS.eta_arriving_soon
+                            : TXT_STATUS.eta_on_way_fmt.replace("{m}", Math.max(1, etaSisa || 1));
+                        if (etaMainEl) etaMainEl.textContent = teksEta;
+                        if (dlEtaValEl) dlEtaValEl.textContent = teksEta;
+                    }
+
+                    const movedFromRoute = jarakMeterDuaTitik(lastLiveRouteLat, lastLiveRouteLng, newLat, newLng);
+                    if (moved >= 3 || movedFromRoute >= 8) {
+                        lastLiveRouteLat = newLat;
+                        lastLiveRouteLng = newLng;
+                        activeRoute = {
+                            coords: buatJalurHalus(newLat, newLng, userLat, userLng),
+                            connectors: [],
+                            distance: jarakLive,
+                            isRealRoute: false
+                        };
+                        renderRouteState(false);
+                        ambilRuteJalanKaki(newLat, newLng, userLat, userLng, jarakLive).then((realRoute) => {
+                            if (!realRoute || !realRoute.coords || realRoute.coords.length < 2) return;
+                            activeRoute = realRoute;
+                            renderRouteState(false);
+                        });
                     }
                 }
             };
@@ -614,8 +669,9 @@
                 }
             });
 
-            if (statusLaporan === "diproses" && etaDetikTotal) {
+            if (statusLaporan === "diproses" && etaDetikTotal && !pawangGpsLive) {
                 const animLoop = () => {
+                    if (pawangGpsLive) return;
                     updateMovingFrame();
                     requestAnimationFrame(animLoop);
                 };
@@ -641,11 +697,15 @@
             if (d.status !== statusAwal || d.id_pawang !== pawangAwal) {
                 clearInterval(timerStatus);
                 window.location.reload();
+                return;
+            }
+            if (typeof window._updatePawangLive === "function") {
+                window._updatePawangLive(d);
             }
         } catch (err) {
             // Abaikan error sementara saat polling
         }
-    }, 5000);
+    }, 4000);
 </script>
 {% endif %}
 {% endif %}

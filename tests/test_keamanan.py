@@ -198,6 +198,84 @@ def test_area_undiksha_denpasar_geofencing_dan_pawang(app):
     assert luar["valid"] is False
 
 
+def test_pawang_gps_live_dan_komang_otw_realtime(app):
+    # Belum login -> 401
+    tamu = buat_klien(app, ip="36.80.7.1")
+    assert tamu.post("/petugas/api/lokasi", json={"lat": -8.70525, "lng": 115.21944}).status_code == 401
+
+    # Komang login dan kirim GPS tanpa CSRF -> 403
+    komang = login_pawang(app, "komang_undiksha", ip="10.9.9.11")
+    assert komang.post("/petugas/api/lokasi", json={"lat": -8.70525, "lng": 115.21944}).status_code == 403
+
+    tok = csrf(komang)
+    # Koordinat tidak valid -> 400
+    assert (
+        komang.post(
+            "/petugas/api/lokasi",
+            json={"lat": 999, "lng": 115.21944},
+            headers={"X-CSRF-Token": tok},
+        ).status_code
+        == 400
+    )
+
+    # Komang aktifkan GPS live dari Lapangan Pegok (lebih jauh dari Putu yg offline di Auditorium)
+    res_gps = komang.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.70525, "lng": 115.21944},
+        headers={"X-CSRF-Token": tok},
+    )
+    assert res_gps.status_code == 200
+    assert res_gps.get_json()["dalam_area"] is True
+
+    # User di Auditorium Undiksha melapor -> otomatis diprioritaskan ke Komang (GPS live aktif)
+    pelapor = buat_klien(app, ip="36.80.7.2")
+    cek = pelapor.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865").get_json()
+    assert cek["valid"] is True
+    assert cek["pawang_terdekat"]["nama"] == "I Komang Adi"
+    assert any(p["nama"] == "I Komang Adi" and p["gps_live"] is True for p in cek["daftar_pawang"])
+
+    resp_lapor = pelapor.post(
+        "/lapor",
+        data={
+            "csrf_token": csrf(pelapor),
+            "website": "",
+            "jenis_barang": "HP",
+            "warna_baju": "Hitam",
+            "lat": "-8.70595",
+            "lng": "115.21865",
+        },
+        content_type="multipart/form-data",
+    )
+    id_lap = id_dari_redirect(resp_lapor)
+    assert id_lap is not None
+
+    # Komang klik Menuju lokasi (OTW)
+    komang.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": tok, "aksi": "ambil"})
+    st_awal = pelapor.get(f"/api/status/{id_lap}").get_json()
+    assert st_awal["status"] == "diproses"
+    assert st_awal["pawang_gps_live"] is True
+    assert st_awal["nama_pawang"] == "I Komang Adi"
+    jarak_awal = st_awal["jarak_pawang"]
+
+    # Komang berjalan makin dekat ke user -> posisi & jarak di /api/status/<id> ikut berubah live
+    res_gerak = komang.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.70585, "lng": 115.21868},
+        headers={"X-CSRF-Token": tok},
+    )
+    assert res_gerak.status_code == 200
+    st_gerak = pelapor.get(f"/api/status/{id_lap}").get_json()
+    assert st_gerak["pawang_gps_live"] is True
+    assert abs(st_gerak["pawang_lat"] - (-8.70585)) < 1e-6
+    assert abs(st_gerak["pawang_lng"] - 115.21868) < 1e-6
+    assert st_gerak["jarak_pawang"] < jarak_awal
+
+    # Saat Komang logout, GPS live otomatis nonaktif
+    komang.post("/petugas/logout", data={"csrf_token": tok})
+    st_after = pelapor.get(f"/api/status/{id_lap}").get_json()
+    assert st_after["pawang_gps_live"] is False
+
+
 def test_debug_tidak_menyala_secara_default():
     teks = (ROOT / "app.py").read_text(encoding="utf-8")
     assert "debug=True" not in teks

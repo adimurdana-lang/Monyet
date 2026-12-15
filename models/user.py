@@ -94,6 +94,7 @@ class Pawang(User):
         posisi: Lokasi,
         status: str = STATUS_TERSEDIA,
         pos_jaga: str = "",
+        gps_updated_at: str | None = None,
     ):
         super().__init__(user_id=user_id, nama=nama)
         self._username = username
@@ -101,6 +102,7 @@ class Pawang(User):
         self._posisi = posisi
         self._status = status
         self._pos_jaga = pos_jaga
+        self._gps_updated_at = gps_updated_at
 
     @property
     def username(self) -> str:
@@ -121,6 +123,14 @@ class Pawang(User):
     @property
     def pos_jaga(self) -> str:
         return self._pos_jaga
+
+    @property
+    def gps_updated_at(self) -> str | None:
+        return self._gps_updated_at
+
+    def perbarui_posisi(self, posisi_baru: Lokasi, waktu_iso: str) -> None:
+        self._posisi = posisi_baru
+        self._gps_updated_at = waktu_iso
 
     def is_tersedia(self) -> bool:
         return self._status == self.STATUS_TERSEDIA

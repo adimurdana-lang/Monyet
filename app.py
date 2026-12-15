@@ -128,7 +128,12 @@ def ambil_perangkat_id() -> str:
 
 
 def csrf_valid() -> bool:
-    return keamanan.cek_csrf(request.form.get("csrf_token"), session.get("csrf_token"))
+    token = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token")
+    if not token and request.is_json:
+        payload = request.get_json(silent=True) or {}
+        if isinstance(payload, dict):
+            token = payload.get("csrf_token")
+    return keamanan.cek_csrf(token, session.get("csrf_token"))
 
 
 def ambil_bahasa() -> str:
@@ -246,6 +251,7 @@ def api_cek_lokasi():
                 "lat": p.posisi.lat,
                 "lng": p.posisi.lng,
                 "status": p.status,
+                "gps_live": sistem.gps_masih_aktif(p.gps_updated_at),
                 "jarak_meter": jarak_p,
                 "eta_menit": Lokasi.estimasi_menit_dari_jarak(jarak_p, buffer_menit=1),
                 "is_terdekat": bool(pawang_terdekat and p.id == pawang_terdekat.id),
@@ -443,6 +449,10 @@ def api_status_laporan(laporan_id: int):
                 "status": detail["status"],
                 "id_pawang": detail["id_pawang"],
                 "nama_pawang": detail["nama_pawang"],
+                "pawang_lat": detail["pawang_lat"],
+                "pawang_lng": detail["pawang_lng"],
+                "pawang_gps_live": detail["pawang_gps_live"],
+                "pawang_gps_updated_at": detail["pawang_gps_updated_at"],
                 "jarak_pawang": detail["jarak_pawang"],
                 "eta_menit": detail["eta_menit"],
                 "eta_sisa_menit": detail["eta_sisa_menit"],
@@ -547,7 +557,9 @@ def login_pawang():
 @app.route("/petugas/logout", methods=["POST"])
 def logout_pawang():
     if csrf_valid():
-        session.pop("pawang_id", None)
+        pid = session.pop("pawang_id", None)
+        if pid:
+            sistem.matikan_gps_pawang(pid)
     return redirect(url_for("login_pawang"))
 
 
@@ -603,6 +615,25 @@ def dashboard_pawang():
         tugas_menunggu=tugas_menunggu,
         versi=versi,
     )
+
+
+@app.route("/petugas/api/lokasi", methods=["POST"])
+def api_update_lokasi_pawang():
+    """Menerima koordinat GPS live dari browser petugas agar pelapor melihat posisi OTW real-time."""
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    if not csrf_valid():
+        return jsonify({"ok": False, "error": "csrf_invalid"}), 403
+
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    try:
+        lokasi = Lokasi(float(payload.get("lat", "")), float(payload.get("lng", "")))
+    except (TypeError, ValueError, AttributeError):
+        return jsonify({"ok": False, "error": "invalid_coordinates"}), 400
+
+    hasil = sistem.perbarui_lokasi_pawang(pawang, lokasi)
+    return jsonify(hasil)
 
 
 @app.route("/petugas/api/versi")

@@ -2378,6 +2378,63 @@ dd {
     text-align: center;
 }
 
+.pawang-gps-bar {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.pawang-gps-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.pawang-gps-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--muted);
+}
+
+.pawang-gps-bar.is-live .pawang-gps-dot {
+    background: #16a34a;
+}
+
+.pawang-gps-bar.is-live .pawang-gps-info {
+    color: var(--ink);
+}
+
+.pawang-gps-bar.is-err .pawang-gps-dot {
+    background: #dc2626;
+}
+
+.btn-gps-mini {
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.btn-gps-mini:hover {
+    border-color: var(--ink);
+}
+
 .stat-strip {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
