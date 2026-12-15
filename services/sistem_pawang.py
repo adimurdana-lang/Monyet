@@ -1,4 +1,5 @@
 import math
+import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 from werkzeug.security import check_password_hash
@@ -330,21 +331,7 @@ class SistemPawang:
             "eta_berlalu_detik": berlalu,
         }
 
-    def ambil_detail_laporan(self, laporan_id: int) -> dict | None:
-        with self._db.get_koneksi() as conn:
-            row = conn.execute(
-                """
-                SELECT l.*, p.nama AS nama_pawang, p.pos_jaga AS pos_pawang,
-                       p.lat AS pawang_lat, p.lng AS pawang_lng,
-                       p.gps_updated_at AS pawang_gps_updated_at
-                FROM laporan l
-                LEFT JOIN pawang p ON l.id_pawang = p.id
-                WHERE l.id = ?;
-                """,
-                (laporan_id,),
-            ).fetchone()
-        if not row:
-            return None
+    def _format_detail_laporan(self, row) -> dict:
         data = dict(row)
         data["nama_pelapor"] = data.get("nama_pelapor") or "Pengunjung"
         data["daftar_foto"] = Laporan.parse_daftar_foto(data.get("foto_filename"))
@@ -365,6 +352,56 @@ class SistemPawang:
         )
         return data
 
+    def ambil_detail_laporan(self, laporan_id: int) -> dict | None:
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                """
+                SELECT l.*, p.nama AS nama_pawang, p.pos_jaga AS pos_pawang,
+                       p.lat AS pawang_lat, p.lng AS pawang_lng,
+                       p.gps_updated_at AS pawang_gps_updated_at
+                FROM laporan l
+                LEFT JOIN pawang p ON l.id_pawang = p.id
+                WHERE l.id = ?;
+                """,
+                (laporan_id,),
+            ).fetchone()
+        return self._format_detail_laporan(row) if row else None
+
+    def ambil_laporan_aktif_perangkat(self, perangkat_id: str | None) -> dict | None:
+        """Mengambil laporan yang masih aktif ('menunggu'/'diproses') milik perangkat_id ini saja."""
+        if not perangkat_id:
+            return None
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                """
+                SELECT l.*, p.nama AS nama_pawang, p.pos_jaga AS pos_pawang,
+                       p.lat AS pawang_lat, p.lng AS pawang_lng,
+                       p.gps_updated_at AS pawang_gps_updated_at
+                FROM laporan l
+                LEFT JOIN pawang p ON l.id_pawang = p.id
+                WHERE l.perangkat_id = ? AND l.status IN ('menunggu', 'diproses')
+                ORDER BY l.id DESC
+                LIMIT 1;
+                """,
+                (perangkat_id,),
+            ).fetchone()
+        return self._format_detail_laporan(row) if row else None
+
+    def id_laporan_aktif_perangkat(self, perangkat_id: str | None) -> int | None:
+        if not perangkat_id:
+            return None
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM laporan
+                WHERE perangkat_id = ? AND status IN ('menunggu', 'diproses')
+                ORDER BY id DESC
+                LIMIT 1;
+                """,
+                (perangkat_id,),
+            ).fetchone()
+        return int(row["id"]) if row else None
+
     def laporan_masih_aktif(self, laporan_id: int) -> bool:
         with self._db.get_koneksi() as conn:
             row = conn.execute(
@@ -372,31 +409,6 @@ class SistemPawang:
                 (laporan_id,),
             ).fetchone()
         return row is not None
-
-    def ambil_log_selesai_by_laporan_id(self, laporan_id: int) -> dict | None:
-        with self._db.get_koneksi() as conn:
-            row = conn.execute(
-                "SELECT * FROM log_selesai WHERE laporan_id = ? ORDER BY id DESC LIMIT 1;",
-                (laporan_id,),
-            ).fetchone()
-        if not row:
-            return None
-        data = dict(row)
-        data["id"] = data["laporan_id"]
-        data["status"] = Laporan.STATUS_SELESAI
-        data["id_pawang"] = None
-        data["pos_pawang"] = "Penanganan selesai"
-        data["pawang_lat"] = None
-        data["pawang_lng"] = None
-        data["pawang_gps_live"] = False
-        data["pawang_gps_updated_at"] = None
-        data["pelapor_gps_live"] = False
-        data["nama_pelapor"] = data.get("nama_pelapor") or "Pengunjung"
-        data["jarak_pawang"] = None
-        data["foto_filename"] = None
-        data["daftar_foto"] = []
-        data.update(self.hitung_eta(None, Laporan.STATUS_SELESAI))
-        return data
 
     def login_pawang(self, username: str, password: str) -> Pawang | None:
         with self._db.get_koneksi() as conn:
@@ -692,12 +704,16 @@ class SistemPawang:
         return cursor.rowcount > 0
 
     def foto_boleh_dilihat(
-        self, foto_filename: str, laporan_saya: list[int], pawang: Pawang | None
+        self, foto_filename: str, perangkat_id: str | None, pawang: Pawang | None
     ) -> bool:
-        """Foto hanya untuk pelapor pemilik laporan atau petugas di area laporan."""
+        """Foto hanya untuk perangkat pelapor pemilik laporan aktif atau petugas di area laporan."""
         with self._db.get_koneksi() as conn:
             rows = conn.execute(
-                "SELECT id, area_wisata, foto_filename FROM laporan WHERE foto_filename LIKE ?;",
+                """
+                SELECT area_wisata, perangkat_id, foto_filename
+                FROM laporan
+                WHERE status IN ('menunggu', 'diproses') AND foto_filename LIKE ?;
+                """,
                 (f"%{foto_filename}%",),
             ).fetchall()
         for row in rows:
@@ -705,6 +721,10 @@ class SistemPawang:
                 continue
             if pawang and pawang.area_tugas == row["area_wisata"]:
                 return True
-            if row["id"] in laporan_saya:
+            if (
+                perangkat_id
+                and row["perangkat_id"]
+                and secrets.compare_digest(str(row["perangkat_id"]), str(perangkat_id))
+            ):
                 return True
         return False

@@ -196,10 +196,21 @@ def ambil_ip_klien() -> str:
     return request.remote_addr or "127.0.0.1"
 
 
+POLA_PERANGKAT_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def baca_perangkat_id_aktif() -> str | None:
+    """Membaca ID perangkat dari cookie session bertanda tangan tanpa membuat baru."""
+    pid = session.get("perangkat_id")
+    if isinstance(pid, str) and POLA_PERANGKAT_ID.match(pid):
+        return pid
+    return None
+
+
 def ambil_perangkat_id() -> str:
     """ID acak per browser, disimpan di cookie session bertanda tangan (30 hari)."""
-    perangkat_id = session.get("perangkat_id")
-    if not isinstance(perangkat_id, str) or len(perangkat_id) != 32:
+    perangkat_id = baca_perangkat_id_aktif()
+    if not perangkat_id:
         perangkat_id = keamanan.buat_perangkat_id()
         session["perangkat_id"] = perangkat_id
     session.permanent = True
@@ -222,15 +233,12 @@ def ambil_bahasa() -> str:
 
 @app.context_processor
 def suntik_global_template():
-    """Menyediakan CSRF token, bahasa (ID/EN), & ID laporan aktif."""
-    last_id = session.get("last_laporan_id")
-    if last_id and not sistem.laporan_masih_aktif(last_id):
-        session.pop("last_laporan_id", None)
-        last_id = None
+    """Menyediakan CSRF token, bahasa (ID/EN), & status laporan aktif perangkat."""
+    ada_laporan_aktif = bool(sistem.id_laporan_aktif_perangkat(baca_perangkat_id_aktif()))
     lang = ambil_bahasa()
     return {
         "csrf_token": ambil_csrf_token(),
-        "last_laporan_id": last_id,
+        "ada_laporan_aktif": ada_laporan_aktif,
         "lang": lang,
         "t": ambil_teks(lang),
         "asset_v": VERSI_ASET,
@@ -268,22 +276,6 @@ def ambil_pawang_aktif() -> Pawang | None:
     if not pawang:
         session.pop("pawang_id", None)
     return pawang
-
-
-def tandai_laporan_milik(laporan_id: int) -> None:
-    """Menyimpan ID laporan milik perangkat ini di session (maks 10 terakhir)."""
-    daftar = [int(x) for x in session.get("laporan_saya", []) if isinstance(x, int)]
-    if laporan_id in daftar:
-        daftar.remove(laporan_id)
-    daftar.append(laporan_id)
-    session["laporan_saya"] = daftar[-10:]
-    session["last_laporan_id"] = laporan_id
-
-
-def punya_laporan(laporan_id: int) -> bool:
-    """Mengecek apakah laporan_id dimiliki oleh session perangkat ini."""
-    daftar = session.get("laporan_saya", [])
-    return laporan_id in daftar or session.get("last_laporan_id") == laporan_id
 
 
 # ==========================================
@@ -399,8 +391,9 @@ def kirim_laporan():
         flash(pesan_batas, "error")
         # id_aktif hanya terisi jika laporan itu dibuat oleh perangkat ini sendiri
         if id_aktif:
-            tandai_laporan_milik(id_aktif)
-            return redirect(url_for("status_laporan", laporan_id=id_aktif))
+            session["punya_laporan_aktif"] = True
+            session.modified = True
+            return redirect(url_for("halaman_status"))
         return redirect(url_for("halaman_utama"))
 
     # 5. Validasi lokasi (Geofencing Server-Side)
@@ -504,46 +497,56 @@ def kirim_laporan():
         foto_filename=foto_filename,
     )
 
-    tandai_laporan_milik(laporan.id)
+    session["punya_laporan_aktif"] = True
+    session.modified = True
     flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
-    return redirect(url_for("status_laporan", laporan_id=laporan.id))
+    return redirect(url_for("halaman_status"))
 
 
-@app.route("/status")
-def status_kosong():
-    last_id = session.get("last_laporan_id")
-    if last_id and sistem.laporan_masih_aktif(last_id) and punya_laporan(last_id):
-        return redirect(url_for("status_laporan", laporan_id=last_id))
-    return render_template("status.html", laporan=None)
+@app.route("/status", methods=["GET"])
+def halaman_status():
+    perangkat_id = baca_perangkat_id_aktif()
+    detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
+    if detail:
+        session["punya_laporan_aktif"] = True
+    else:
+        session.pop("punya_laporan_aktif", None)
+    return render_template("status.html", laporan=detail)
 
 
-@app.route("/status/<int:laporan_id>")
-def status_laporan(laporan_id: int):
-    if not punya_laporan(laporan_id):
+@app.route("/status/batal", methods=["POST"])
+def batal_laporan():
+    if not csrf_valid():
+        flash("Sesi form sudah habis. Muat ulang halaman lalu coba lagi.", "error")
+        return redirect(url_for("halaman_utama"))
+
+    id_aktif = sistem.id_laporan_aktif_perangkat(baca_perangkat_id_aktif())
+    if not id_aktif:
         flash("Laporan tidak ditemukan.", "error")
         return redirect(url_for("halaman_utama"))
 
-    detail = sistem.ambil_detail_laporan(laporan_id)
-    if detail:
-        tandai_laporan_milik(laporan_id)
-        return render_template("status.html", laporan=detail)
-
-    selesai = sistem.ambil_log_selesai_by_laporan_id(laporan_id)
-    if session.get("last_laporan_id") == laporan_id:
-        session.pop("last_laporan_id", None)
-    if selesai:
-        return render_template("status.html", laporan=selesai)
-
-    flash("Laporan sudah ditutup dan dibersihkan.", "sukses")
+    ok, kategori, pesan = sistem.batalkan_laporan_pelapor(id_aktif)
+    if ok:
+        session.pop("punya_laporan_aktif", None)
+    flash(pesan, kategori)
     return redirect(url_for("halaman_utama"))
 
 
-@app.route("/api/status/<int:laporan_id>")
-def api_status_laporan(laporan_id: int):
-    if not punya_laporan(laporan_id):
-        return jsonify({"error": "not_found"}), 404
-    detail = sistem.ambil_detail_laporan(laporan_id)
+@app.route("/status/<path:_subpath>", methods=["GET"])
+def tolak_status_ber_id(_subpath: str):
+    """Menolak akses langsung seperti /status/6 melalui URL."""
+    flash("Akses status melalui URL ID tidak diizinkan.", "error")
+    return redirect(url_for("halaman_utama"))
+
+
+@app.route("/api/status", methods=["POST"])
+def api_status_laporan():
+    if not csrf_valid():
+        return jsonify({"error": "csrf_invalid"}), 403
+    perangkat_id = baca_perangkat_id_aktif()
+    detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
     if detail:
+        session["punya_laporan_aktif"] = True
         return jsonify(
             {
                 "status": detail["status"],
@@ -565,31 +568,19 @@ def api_status_laporan(laporan_id: int):
                 "eta_berlalu_detik": detail["eta_berlalu_detik"],
             }
         )
-    selesai = sistem.ambil_log_selesai_by_laporan_id(laporan_id)
-    if selesai:
-        return jsonify(
-            {
-                "status": "selesai",
-                "id_pawang": None,
-                "nama_pawang": selesai["nama_pawang"],
-                "jarak_pawang": None,
-                "eta_menit": None,
-                "eta_sisa_menit": None,
-                "eta_jam_tiba": None,
-                "eta_detik_total": None,
-                "eta_berlalu_detik": 0,
-            }
-        )
-    return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
+    if session.pop("punya_laporan_aktif", None):
+        return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
+    return jsonify({"error": "not_found"}), 404
 
 
-@app.route("/api/status/<int:laporan_id>/lokasi", methods=["POST"])
-def api_update_lokasi_pelapor(laporan_id: int):
-    """Menerima koordinat GPS live dari pelapor agar petugas melihat pergerakan pelapor real-time."""
-    if not punya_laporan(laporan_id):
-        return jsonify({"ok": False, "error": "not_found"}), 404
+@app.route("/api/status/lokasi", methods=["POST"])
+def api_update_lokasi_pelapor():
+    """Menerima koordinat GPS live dari perangkat pelapor yang tersinkronisasi."""
     if not csrf_valid():
         return jsonify({"ok": False, "error": "csrf_invalid"}), 403
+    id_aktif = sistem.id_laporan_aktif_perangkat(baca_perangkat_id_aktif())
+    if not id_aktif:
+        return jsonify({"ok": False, "error": "not_found"}), 404
 
     payload = request.get_json(silent=True) if request.is_json else request.form
     try:
@@ -597,7 +588,7 @@ def api_update_lokasi_pelapor(laporan_id: int):
     except (TypeError, ValueError, AttributeError):
         return jsonify({"ok": False, "error": "invalid_coordinates"}), 400
 
-    hasil = sistem.perbarui_lokasi_pelapor(laporan_id, lokasi)
+    hasil = sistem.perbarui_lokasi_pelapor(id_aktif, lokasi)
     if not hasil:
         return jsonify({"ok": False, "error": "not_active"}), 404
     if not hasil.get("ok"):
@@ -607,11 +598,10 @@ def api_update_lokasi_pelapor(laporan_id: int):
 
 @app.route("/foto/<nama>")
 def foto_laporan(nama: str):
-    """Foto situasi hanya untuk pelapor pemiliknya atau petugas di area laporan."""
+    """Foto situasi hanya untuk perangkat pelapor pemiliknya atau petugas di area laporan."""
     if not POLA_NAMA_FOTO.match(nama):
         abort(404)
-    laporan_saya = [x for x in session.get("laporan_saya", []) if isinstance(x, int)]
-    if not sistem.foto_boleh_dilihat(nama, laporan_saya, ambil_pawang_aktif()):
+    if not sistem.foto_boleh_dilihat(nama, baca_perangkat_id_aktif(), ambil_pawang_aktif()):
         abort(404)
     ext = Path(nama).suffix.lower()
     resp = send_from_directory(
@@ -623,23 +613,6 @@ def foto_laporan(nama: str):
     resp.headers["Cache-Control"] = "private, max-age=300, must-revalidate"
     resp.headers["Content-Disposition"] = "inline"
     return resp
-
-
-@app.route("/status/<int:laporan_id>/batal", methods=["POST"])
-def batal_laporan(laporan_id: int):
-    if not csrf_valid():
-        flash("Sesi form sudah habis. Muat ulang halaman lalu coba lagi.", "error")
-        return redirect(url_for("halaman_utama"))
-
-    if not punya_laporan(laporan_id):
-        flash("Laporan tidak ditemukan.", "error")
-        return redirect(url_for("halaman_utama"))
-
-    ok, kategori, pesan = sistem.batalkan_laporan_pelapor(laporan_id)
-    if ok and session.get("last_laporan_id") == laporan_id:
-        session.pop("last_laporan_id", None)
-    flash(pesan, kategori)
-    return redirect(url_for("halaman_utama"))
 
 
 # ==========================================
@@ -681,8 +654,11 @@ def login_pawang():
 
         keamanan.reset_gagal_login(ip_klien, username)
         bahasa_aktif = ambil_bahasa()
+        perangkat_lama = baca_perangkat_id_aktif()
         session.clear()
         session["lang"] = bahasa_aktif
+        if perangkat_lama:
+            session["perangkat_id"] = perangkat_lama
         session["pawang_id"] = pawang.id
         session["csrf_token"] = keamanan.buat_csrf_token()
         session.permanent = True
@@ -780,6 +756,39 @@ def api_update_lokasi_pawang():
 
     hasil = sistem.perbarui_lokasi_pawang(pawang, lokasi)
     return jsonify(hasil)
+
+
+@app.route("/petugas/api/log", methods=["GET"])
+def api_log_selesai_pawang():
+    """Log laporan selesai hanya dapat diambil oleh petugas terautentikasi via metode GET."""
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return jsonify({"error": "unauthorized"}), 401
+    lang = ambil_bahasa()
+    mentah = sistem.ambil_log_selesai(pawang.area_tugas)
+    return jsonify(
+        {
+            "area_tugas": pawang.area_tugas,
+            "log_selesai": [
+                {
+                    "id": item["id"],
+                    "laporan_id": item["laporan_id"],
+                    "area_wisata": item["area_wisata"],
+                    "nama_pelapor": item.get("nama_pelapor") or "Pengunjung",
+                    "jenis_barang": terjemahkan_nilai(item["jenis_barang"], lang),
+                    "warna_baju": terjemahkan_nilai(item["warna_baju"], lang),
+                    "ciri_pakaian": terjemahkan_nilai(item.get("ciri_pakaian") or "", lang),
+                    "catatan": item.get("catatan") or "",
+                    "lat": item["lat"],
+                    "lng": item["lng"],
+                    "nama_pawang": item.get("nama_pawang") or "",
+                    "created_at": item["created_at"],
+                    "selesai_at": item["selesai_at"],
+                }
+                for item in mentah
+            ],
+        }
+    )
 
 
 @app.route("/petugas/api/live-tracking")

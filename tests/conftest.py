@@ -67,9 +67,19 @@ def kirim_laporan(klien, foto: bytes | None = None):
 
 def id_dari_redirect(resp) -> int | None:
     lokasi = resp.headers.get("Location", "")
-    if "/status/" not in lokasi:
+    if not lokasi.rstrip("/").endswith("/status"):
         return None
-    return int(lokasi.rstrip("/").split("/status/")[1])
+    from http.cookies import SimpleCookie
+
+    serializer = app_module.app.session_interface.get_signing_serializer(app_module.app)
+    for header in resp.headers.getlist("Set-Cookie"):
+        jar = SimpleCookie()
+        jar.load(header)
+        if "session" in jar:
+            data = serializer.loads(jar["session"].value)
+            pid = data.get("perangkat_id")
+            return app_module.sistem.id_laporan_aktif_perangkat(pid)
+    return None
 
 
 def login_pawang(app, username="made_uluwatu", ip="10.9.9.9"):

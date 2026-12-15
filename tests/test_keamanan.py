@@ -21,14 +21,20 @@ def test_dua_perangkat_satu_ip_tidak_saling_lihat_laporan(app):
     b = buat_klien(app, ip="36.80.1.1")
 
     id_a = id_dari_redirect(kirim_laporan(a))
-    id_b = id_dari_redirect(kirim_laporan(b))
+    assert id_a
 
-    assert id_a and id_b and id_a != id_b, "perangkat kedua harus bisa membuat laporannya sendiri"
-
-    # B tidak boleh membuka status atau API status laporan A
+    # B (perangkat berbeda meski satu IP) tidak boleh melihat laporan A via /status, /status/<id>, maupun /api/status
+    assert "Belum ada laporan" in b.get("/status").get_data(as_text=True)
     assert b.get(f"/status/{id_a}").status_code == 302
-    assert b.get(f"/api/status/{id_a}").status_code == 404
-    assert a.get(f"/status/{id_a}").status_code == 200
+    assert a.get(f"/status/{id_a}").status_code == 302
+    assert b.post("/api/status", headers={"X-CSRF-Token": csrf(b)}).status_code == 404
+    assert b.get("/api/status").status_code == 405
+    resp_a = a.get("/status")
+    assert resp_a.status_code == 200
+    assert "Estimasi waktu tiba" in resp_a.get_data(as_text=True)
+
+    id_b = id_dari_redirect(kirim_laporan(b))
+    assert id_b and id_a != id_b, "perangkat kedua harus bisa membuat laporannya sendiri"
 
 
 def test_perangkat_lain_tidak_bisa_membatalkan_laporan(app):
@@ -36,6 +42,7 @@ def test_perangkat_lain_tidak_bisa_membatalkan_laporan(app):
     b = buat_klien(app, ip="36.80.1.1")
     id_a = id_dari_redirect(kirim_laporan(a))
 
+    b.post("/status/batal", data={"csrf_token": csrf(b)})
     b.post(f"/status/{id_a}/batal", data={"csrf_token": csrf(b)})
     assert app_aktif(id_a), "laporan A tidak boleh terhapus oleh perangkat B"
 
@@ -284,20 +291,20 @@ def test_live_tracking_dua_arah_nama_pelapor_dan_multi_foto(app):
         assert tamu.get(f"/foto/{fn}").status_code == 404
 
     # Nama pelapor tampil di halaman status & dashboard petugas
-    assert "Budi Santoso" in pelapor.get(f"/status/{id_lap}").get_data(as_text=True)
+    assert "Budi Santoso" in pelapor.get("/status").get_data(as_text=True)
     assert "Budi Santoso" in adi.get("/petugas/dashboard").get_data(as_text=True)
 
     # User pindah lokasi -> update live tracking ke backend
     assert (
         tamu.post(
-            f"/api/status/{id_lap}/lokasi",
+            "/api/status/lokasi",
             json={"lat": -8.70560, "lng": 115.21890},
             headers={"X-CSRF-Token": csrf(tamu)},
         ).status_code
         == 404
     )
     res_user_move = pelapor.post(
-        f"/api/status/{id_lap}/lokasi",
+        "/api/status/lokasi",
         json={"lat": -8.70560, "lng": 115.21890},
         headers={"X-CSRF-Token": tok_user},
     )
@@ -314,7 +321,7 @@ def test_live_tracking_dua_arah_nama_pelapor_dan_multi_foto(app):
 
     # Adi ambil laporan & bergerak mendekat -> user menerima posisi live terbaru Adi
     adi.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": tok_adi, "aksi": "ambil"})
-    st_awal = pelapor.get(f"/api/status/{id_lap}").get_json()
+    st_awal = pelapor.post("/api/status", headers={"X-CSRF-Token": tok_user}).get_json()
     assert st_awal["status"] == "diproses"
     assert st_awal["pawang_gps_live"] is True
 
@@ -323,12 +330,12 @@ def test_live_tracking_dua_arah_nama_pelapor_dan_multi_foto(app):
         json={"lat": -8.70555, "lng": 115.21895},
         headers={"X-CSRF-Token": tok_adi},
     )
-    st_gerak = pelapor.get(f"/api/status/{id_lap}").get_json()
+    st_gerak = pelapor.post("/api/status", headers={"X-CSRF-Token": tok_user}).get_json()
     assert st_gerak["jarak_pawang"] < st_awal["jarak_pawang"]
 
     # Saat Adi logout, GPS live otomatis nonaktif
     adi.post("/petugas/logout", data={"csrf_token": tok_adi})
-    st_after = pelapor.get(f"/api/status/{id_lap}").get_json()
+    st_after = pelapor.post("/api/status", headers={"X-CSRF-Token": tok_user}).get_json()
     assert st_after["pawang_gps_live"] is False
 
 
@@ -437,7 +444,7 @@ def test_gps_pelapor_di_luar_batas_ditolak(app):
     id_lap = id_dari_redirect(kirim_laporan(k))
     assert id_lap is not None
     resp = k.post(
-        f"/api/status/{id_lap}/lokasi",
+        "/api/status/lokasi",
         json={"lat": 35.6895, "lng": 139.6917},
         headers={"X-CSRF-Token": csrf(k)},
     )
@@ -462,6 +469,51 @@ def test_live_tracking_gabungan_versi_dan_sqlite_wal(app):
     assert "versi" in data
     assert "pawang_tersedia" in data
     assert "tugas_menunggu" in data
+
+
+def test_log_selesai_hanya_petugas_get_dan_blokir_url_status_id(app):
+    pelapor = buat_klien(app, ip="36.80.9.1")
+    orang_lain = buat_klien(app, ip="36.80.9.2")
+    id_lap = id_dari_redirect(kirim_laporan(pelapor))
+    assert id_lap is not None
+
+    # Akses /status/6 atau /status/<id_lap> ditolak untuk semua pengunjung (termasuk pelapornya)
+    for klien in (orang_lain, pelapor):
+        r6 = klien.get("/status/6")
+        assert r6.status_code == 302
+        assert r6.headers["Location"] in ("/", "http://localhost/")
+        r_id = klien.get(f"/status/{id_lap}")
+        assert r_id.status_code == 302
+        assert r_id.headers["Location"] in ("/", "http://localhost/")
+
+    # GET /api/status, GET /api/status/6, dan GET /petugas/api/log tanpa login ditolak
+    assert pelapor.get("/api/status").status_code == 405
+    assert pelapor.get("/api/status/6").status_code == 404
+    assert orang_lain.get("/petugas/api/log").status_code == 401
+
+    # Petugas menyelesaikan laporan -> log masuk log_selesai
+    pawang = login_pawang(app, "made_uluwatu", ip="10.9.9.21")
+    pawang.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": csrf(pawang), "aksi": "selesai"})
+
+    # User/pelapor tidak boleh bisa membaca log selesai lewat /status atau /api/status
+    st_page = pelapor.get("/status")
+    assert st_page.status_code == 200
+    assert "Belum ada laporan" in st_page.get_data(as_text=True)
+
+    # Set ulang penanda sesi pelapor untuk memastikan /api/status setelah selesai hanya kembalikan cleared
+    r_api = pelapor.post("/api/status", headers={"X-CSRF-Token": csrf(pelapor)})
+    assert r_api.status_code == 404
+
+    # Petugas terautentikasi dapat mengambil log selesai via GET /petugas/api/log (bukan POST)
+    assert pawang.post("/petugas/api/log", data={"csrf_token": csrf(pawang)}).status_code == 405
+    res_log = pawang.get("/petugas/api/log")
+    assert res_log.status_code == 200
+    body = res_log.get_json()
+    assert len(body["log_selesai"]) == 1
+    entri = body["log_selesai"][0]
+    assert entri["laporan_id"] == id_lap
+    assert "perangkat_id" not in entri
+    assert "ip_pelapor" not in entri
 
 
 # ---------- helper ----------
