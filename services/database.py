@@ -51,6 +51,7 @@ class Database:
                     pos_jaga TEXT NOT NULL,
                     lat REAL NOT NULL,
                     lng REAL NOT NULL,
+                    gps_updated_at TEXT,
                     status TEXT NOT NULL DEFAULT 'tersedia'
                 );
                 """
@@ -134,6 +135,7 @@ class Database:
     def _migrasi_kolom(self) -> None:
         """Menambah kolom baru pada database lama yang dibuat sebelum kolom tersebut ada."""
         kolom_baru = {
+            "pawang": [("gps_updated_at", "TEXT")],
             "laporan": [("perangkat_id", "TEXT")],
             "log_selesai": [("perangkat_id", "TEXT")],
             "riwayat_batal": [("perangkat_id", "TEXT")],

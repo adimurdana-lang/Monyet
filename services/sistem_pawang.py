@@ -36,8 +36,22 @@ class SistemPawang:
         if target.exists() and target.is_file():
             target.unlink(missing_ok=True)
 
+    PAWANG_GPS_AKTIF_MENIT = 5
+
+    @staticmethod
+    def gps_masih_aktif(gps_updated_at: str | None) -> bool:
+        """Mengembalikan True jika pawang mengirim GPS asli dalam 5 menit terakhir."""
+        if not gps_updated_at:
+            return False
+        try:
+            waktu = datetime.fromisoformat(gps_updated_at)
+        except ValueError:
+            return False
+        return (sekarang() - waktu).total_seconds() <= SistemPawang.PAWANG_GPS_AKTIF_MENIT * 60
+
     @staticmethod
     def _row_ke_pawang(row) -> Pawang:
+        gps_at = row["gps_updated_at"] if "gps_updated_at" in row.keys() else None
         return Pawang(
             user_id=row["id"],
             nama=row["nama"],
@@ -46,6 +60,7 @@ class SistemPawang:
             posisi=Lokasi(row["lat"], row["lng"]),
             status=row["status"],
             pos_jaga=row["pos_jaga"],
+            gps_updated_at=gps_at,
         )
 
     @staticmethod
@@ -80,17 +95,71 @@ class SistemPawang:
     def cari_pawang_terdekat(
         self, lokasi_pelapor: Lokasi, area: str
     ) -> tuple[Pawang | None, float | None]:
-        """Mencari 1 pawang berstatus 'tersedia' dengan jarak Haversine terdekat."""
+        """
+        Mencari 1 pawang berstatus 'tersedia' dengan jarak Haversine terdekat.
+        Jika ada pawang yang sedang berbagi GPS live (mis. perangkat testing nyata),
+        pawang dengan GPS live diprioritaskan agar pelacakan OTW mengikuti petugas asli.
+        """
         daftar_pawang = self.ambil_semua_pawang(area=area)
-        kandidat = [
-            (p, p.posisi.hitung_jarak_ke(lokasi_pelapor))
-            for p in daftar_pawang
-            if p.is_tersedia()
-        ]
-        if not kandidat:
+        tersedia = [p for p in daftar_pawang if p.is_tersedia()]
+        if not tersedia:
             return None, None
+
+        live = [p for p in tersedia if self.gps_masih_aktif(p.gps_updated_at)]
+        pool = live if live else tersedia
+        kandidat = [(p, p.posisi.hitung_jarak_ke(lokasi_pelapor)) for p in pool]
         kandidat.sort(key=lambda item: item[1])
         return kandidat[0]
+
+    def perbarui_lokasi_pawang(self, pawang: Pawang, lokasi: Lokasi) -> dict:
+        """
+        Menyimpan koordinat GPS live dari perangkat petugas dan memperbarui
+        jarak laporan aktifnya tanpa mengubah updated_at agar dashboard tidak reload.
+        """
+        waktu = sekarang_iso()
+        pawang.perbarui_posisi(lokasi, waktu)
+        area_deteksi = self._keamanan.deteksi_area(lokasi)
+        dalam_area = bool(area_deteksi and area_deteksi["kode"] == pawang.area_tugas)
+
+        jarak_aktif = None
+        with self._db.get_koneksi() as conn:
+            conn.execute(
+                "UPDATE pawang SET lat = ?, lng = ?, gps_updated_at = ? WHERE id = ?;",
+                (lokasi.lat, lokasi.lng, waktu, pawang.id),
+            )
+            aktif = conn.execute(
+                """
+                SELECT id, lat, lng, status
+                FROM laporan
+                WHERE id_pawang = ? AND status IN ('menunggu', 'diproses');
+                """,
+                (pawang.id,),
+            ).fetchall()
+            for row in aktif:
+                jarak_baru = lokasi.hitung_jarak_ke(Lokasi(row["lat"], row["lng"]))
+                conn.execute(
+                    "UPDATE laporan SET jarak_pawang = ? WHERE id = ?;",
+                    (jarak_baru, row["id"]),
+                )
+                if row["status"] == Laporan.STATUS_DIPROSES or jarak_aktif is None:
+                    jarak_aktif = jarak_baru
+
+        return {
+            "ok": True,
+            "lat": lokasi.lat,
+            "lng": lokasi.lng,
+            "gps_updated_at": waktu,
+            "dalam_area": dalam_area,
+            "jarak_aktif": jarak_aktif,
+        }
+
+    def matikan_gps_pawang(self, pawang_id: int) -> None:
+        """Menandai GPS live petugas tidak lagi aktif saat petugas logout."""
+        with self._db.get_koneksi() as conn:
+            conn.execute(
+                "UPDATE pawang SET gps_updated_at = NULL WHERE id = ?;",
+                (pawang_id,),
+            )
 
     def buat_laporan(
         self,
@@ -156,6 +225,7 @@ class SistemPawang:
         jarak_meter: float | None,
         status: str = Laporan.STATUS_MENUNGGU,
         updated_at: str | None = None,
+        gps_live: bool = False,
     ) -> dict:
         """Menghitung estimasi waktu tiba pawang berdasarkan jarak dan status laporan."""
         if jarak_meter is None or status == Laporan.STATUS_SELESAI:
@@ -170,14 +240,19 @@ class SistemPawang:
         if status == Laporan.STATUS_DIPROSES:
             eta_menit = Lokasi.estimasi_menit_dari_jarak(jarak_meter, buffer_menit=0)
             eta_detik_total = eta_menit * 60
-            try:
-                waktu_mulai = datetime.fromisoformat(updated_at) if updated_at else sekarang()
-            except ValueError:
-                waktu_mulai = sekarang()
-            berlalu = max(0, int((sekarang() - waktu_mulai).total_seconds()))
-            sisa_detik = max(0, eta_detik_total - berlalu)
-            eta_sisa_menit = 0 if sisa_detik == 0 else math.ceil(sisa_detik / 60)
-            eta_jam_tiba = (waktu_mulai + timedelta(minutes=eta_menit)).strftime("%H:%M")
+            if gps_live:
+                berlalu = 0
+                eta_sisa_menit = 0 if jarak_meter < 20 else eta_menit
+                eta_jam_tiba = (sekarang() + timedelta(minutes=eta_sisa_menit)).strftime("%H:%M")
+            else:
+                try:
+                    waktu_mulai = datetime.fromisoformat(updated_at) if updated_at else sekarang()
+                except ValueError:
+                    waktu_mulai = sekarang()
+                berlalu = max(0, int((sekarang() - waktu_mulai).total_seconds()))
+                sisa_detik = max(0, eta_detik_total - berlalu)
+                eta_sisa_menit = 0 if sisa_detik == 0 else math.ceil(sisa_detik / 60)
+                eta_jam_tiba = (waktu_mulai + timedelta(minutes=eta_menit)).strftime("%H:%M")
         else:
             eta_menit = Lokasi.estimasi_menit_dari_jarak(jarak_meter, buffer_menit=1)
             eta_detik_total = eta_menit * 60
@@ -198,7 +273,8 @@ class SistemPawang:
             row = conn.execute(
                 """
                 SELECT l.*, p.nama AS nama_pawang, p.pos_jaga AS pos_pawang,
-                       p.lat AS pawang_lat, p.lng AS pawang_lng
+                       p.lat AS pawang_lat, p.lng AS pawang_lng,
+                       p.gps_updated_at AS pawang_gps_updated_at
                 FROM laporan l
                 LEFT JOIN pawang p ON l.id_pawang = p.id
                 WHERE l.id = ?;
@@ -208,11 +284,18 @@ class SistemPawang:
         if not row:
             return None
         data = dict(row)
+        gps_live = self.gps_masih_aktif(data.get("pawang_gps_updated_at"))
+        data["pawang_gps_live"] = gps_live
+        if data.get("pawang_lat") is not None and data.get("pawang_lng") is not None:
+            data["jarak_pawang"] = Lokasi(
+                data["pawang_lat"], data["pawang_lng"]
+            ).hitung_jarak_ke(Lokasi(data["lat"], data["lng"]))
         data.update(
             self.hitung_eta(
                 data.get("jarak_pawang"),
                 data.get("status", Laporan.STATUS_MENUNGGU),
                 data.get("updated_at"),
+                gps_live=gps_live,
             )
         )
         return data
@@ -240,6 +323,8 @@ class SistemPawang:
         data["pos_pawang"] = "Penanganan selesai"
         data["pawang_lat"] = None
         data["pawang_lng"] = None
+        data["pawang_gps_live"] = False
+        data["pawang_gps_updated_at"] = None
         data["jarak_pawang"] = None
         data["foto_filename"] = None
         data.update(self.hitung_eta(None, Laporan.STATUS_SELESAI))

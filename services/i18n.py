@@ -270,6 +270,12 @@ TEXTS = {
         "ph_select_outfit_acc": "Pilih ciri tambahan",
         "lbl_outfit_note": "Catatan pakaian tambahan",
         "cta_hint_loc": "Pilih lokasi pada Langkah 1 terlebih dahulu untuk mengaktifkan tombol kirim.",
+        "gps_pawang_asking": "Meminta akses GPS petugas...",
+        "gps_pawang_active": "GPS aktif · lokasi live dibagikan",
+        "gps_pawang_outside": "GPS aktif (di luar radius area tugas)",
+        "gps_pawang_denied": "Izin GPS ditolak · memakai titik pos jaga",
+        "gps_pawang_unsup": "Browser tidak mendukung GPS",
+        "gps_pawang_btn": "Perbarui GPS",
     },
     "en": {
         # Global & Nav
@@ -494,6 +500,12 @@ TEXTS = {
         "ph_select_outfit_acc": "Select extra feature",
         "lbl_outfit_note": "Additional outfit note",
         "cta_hint_loc": "Select your location in Step 1 first to enable submission.",
+        "gps_pawang_asking": "Requesting handler GPS...",
+        "gps_pawang_active": "Live GPS active · sharing location",
+        "gps_pawang_outside": "Live GPS active (outside duty area)",
+        "gps_pawang_denied": "GPS denied · using post coordinates",
+        "gps_pawang_unsup": "Browser does not support GPS",
+        "gps_pawang_btn": "Refresh GPS",
     },
 }
 
