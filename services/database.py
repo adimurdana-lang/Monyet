@@ -9,6 +9,8 @@ DATA_PAWANG_AWAL = [
     ("I Wayan Darma", "wayan_uluwatu", "uluwatu", "Pos Pintu Masuk & Parkir Uluwatu", -8.8275, 115.0878),
     ("I Nyoman Putra", "nyoman_sangeh", "sangeh", "Pos Pura Bukit Sari Sangeh", -8.4815, 115.2068),
     ("I Ketut Arta", "ketut_sangeh", "sangeh", "Pos Gerbang Hutan Sangeh", -8.4834, 115.2053),
+    ("I Putu Gede", "putu_undiksha", "undiksha", "Pos Auditorium Undiksha Denpasar", -8.70585, 115.21855),
+    ("I Komang Adi", "komang_undiksha", "undiksha", "Pos Lapangan Pegok Sesetan", -8.70530, 115.21935),
 ]
 
 
@@ -145,16 +147,12 @@ class Database:
                         conn.execute(f"ALTER TABLE {tabel} ADD COLUMN {nama} {tipe};")
 
     def _isi_data_awal_pawang(self, password: str) -> None:
-        """Mengisi 4 akun pawang (2 Uluwatu, 2 Sangeh) jika tabel masih kosong."""
+        """Mengisi 6 akun pawang (2 Uluwatu, 2 Sangeh, 2 Undiksha Denpasar) bila username belum ada."""
         with self.get_koneksi() as conn:
-            jumlah = conn.execute("SELECT COUNT(*) FROM pawang").fetchone()[0]
-            if jumlah > 0:
-                return
-
             password_hash = generate_password_hash(password)
             conn.executemany(
                 """
-                INSERT INTO pawang (nama, username, password_hash, area_tugas, pos_jaga, lat, lng, status)
+                INSERT OR IGNORE INTO pawang (nama, username, password_hash, area_tugas, pos_jaga, lat, lng, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'tersedia');
                 """,
                 [

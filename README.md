@@ -1,6 +1,6 @@
 # SiPawang Bali
 
-Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur **Pemrograman Berorientasi Objek (OOP)** untuk membantu pengunjung **Pura Luhur Uluwatu** dan **Sangeh Monkey Forest** memanggil pawang monyet terdekat secara cepat dan gratis saat barang mereka diambil monyet.
+Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur **Pemrograman Berorientasi Objek (OOP)** untuk membantu pengunjung **Pura Luhur Uluwatu**, **Sangeh Monkey Forest**, serta area pengujian **Undiksha Denpasar (Sesetan)** memanggil pawang monyet terdekat secara cepat dan gratis saat barang mereka diambil monyet.
 
 ---
 
@@ -8,7 +8,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 
 ### Pengunjung (Pelapor)
 - **Bilingual (ID / EN) & Light / Dark Mode:** Tombol ganti bahasa **Indonesia / English** (ramah wisatawan mancanegara) serta tema **Terang / Gelap** yang tersimpan otomatis di browser pada seluruh halaman.
-- **Deteksi Lokasi & Peta Interaktif:** Mendukung GPS perangkat dan 5 titik simulasi (Uluwatu, Sangeh, serta luar area untuk uji geofencing) dengan peta OpenStreetMap interaktif dan animasi alur 3 langkah (*Cek area -> Cari pawang -> Kunci terdekat*).
+- **Deteksi Lokasi & Peta Interaktif:** Mendukung GPS perangkat dan 7 titik simulasi (Uluwatu, Sangeh, Undiksha Denpasar, serta luar area untuk uji geofencing) dengan peta OpenStreetMap interaktif dan animasi alur 3 langkah (*Cek area -> Cari pawang -> Kunci terdekat*).
 - **Form Pelaporan Cepat:** Multi-pilih barang yang diambil (+ input custom `Lainnya`), 12 warna pakaian (+ `Lainnya`), ciri khas pakaian, patokan lokasi, serta unggah foto situasi dari kamera/galeri hingga 10 MB dengan pratinjau langsung.
 - **Pop-up Konfirmasi & Alur:** Sebelum dikirim, pelapor melihat ringkasan data dan 3 langkah penanganan berikutnya.
 - **Pantau Status Real-Time:** Halaman status menampilkan progres (`Dilaporkan -> Menuju lokasi -> Selesai`), peta titik pelapor & pawang, pratinjau foto penuh (*lightbox*), tombol **Batalkan laporan**, serta pembaruan status otomatis melalui polling ringan.
@@ -35,7 +35,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 
 ## Akun Petugas Demo (Pengujian Lokal)
 
-Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otomatis dibuat beserta 4 akun petugas demo dengan password **`pawang123`**. Di mode produksi akun demo ini **tidak** dibuat (lihat bagian *Deploy ke Server*).
+Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otomatis dibuat beserta 6 akun petugas demo dengan password **`pawang123`**. Di mode produksi akun demo ini **tidak** dibuat (lihat bagian *Deploy ke Server*).
 
 | Username | Password | Nama Petugas | Area Tugas | Pos Jaga |
 |---|---|---|---|---|
@@ -43,6 +43,8 @@ Saat aplikasi dijalankan pertama kali **di lokal**, `instance/database.db` otoma
 | `wayan_uluwatu` | `pawang123` | I Wayan Darma | Uluwatu | Pos Pintu Masuk & Parkir Uluwatu |
 | `nyoman_sangeh` | `pawang123` | I Nyoman Putra | Sangeh | Pos Pura Bukit Sari Sangeh |
 | `ketut_sangeh` | `pawang123` | I Ketut Arta | Sangeh | Pos Gerbang Hutan Sangeh |
+| `putu_undiksha` | `pawang123` | I Putu Gede | Undiksha | Pos Auditorium Undiksha Denpasar |
+| `komang_undiksha` | `pawang123` | I Komang Adi | Undiksha | Pos Lapangan Pegok Sesetan |
 
 ---
 
@@ -96,7 +98,7 @@ UAS/
 
 ## Lapisan Keamanan
 
-- **Geofencing Server-Side (Haversine):** Backend menolak laporan jika koordinat berada di luar radius Pura Uluwatu (`1500 m`) atau Sangeh Monkey Forest (`1000 m`).
+- **Geofencing Server-Side (Haversine):** Backend menolak laporan jika koordinat berada di luar radius Pura Uluwatu (`1500 m`), Sangeh Monkey Forest (`1000 m`), atau Undiksha Denpasar (`1000 m`).
 - **Identitas Per Perangkat, Bukan Per IP:** Setiap browser mendapat ID perangkat acak di cookie session bertanda tangan (30 hari). Banyak pengunjung di tempat wisata berbagi satu IP (wifi publik, CGNAT operator seluler), jadi batas laporan, blokir, dan kepemilikan laporan diikat ke perangkat.
 - **Privasi Status & Foto:** `/status/<id>`, `/api/status/<id>`, dan pembatalan hanya bisa dilakukan perangkat yang membuat laporan. Foto situasi disimpan di luar folder `static` dan hanya dilayani lewat `/foto/<nama>` untuk pelapor pemiliknya atau petugas di area laporan.
 - **Anti-Spam & Batas Pembatalan:** Maksimal 1 laporan aktif per perangkat (dan 5 per IP sebagai rem kasar) + cooldown 2 menit setelah laporan selesai. Pembatalan berulang **3–4x dalam 60 menit** memunculkan peringatan, dan pembatalan **ke-5 dalam 60 menit** otomatis memblokir perangkat selama 1 jam. Laporan palsu yang ditandai petugas memblokir perangkat selama 24 jam; jaringan (IP) baru ikut diblokir jika **3 perangkat** atau lebih darinya diblokir dalam 24 jam.
