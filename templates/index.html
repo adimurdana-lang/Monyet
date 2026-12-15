@@ -77,6 +77,19 @@
                                     {% endif %}
                                 {% endfor %}
                             </optgroup>
+                            <optgroup label="{{ t.loc_group_undiksha }}">
+                                {% for key in ('undiksha_auditorium', 'undiksha_pegok') %}
+                                    {% if key in preset_simulasi %}
+                                        {% set item = preset_simulasi[key] %}
+                                        <option
+                                            value="{{ key }}"
+                                            data-lat="{{ item.lat }}"
+                                            data-lng="{{ item.lng }}"
+                                            data-label="{{ opt_label(item.label) }}"
+                                        >{{ opt_label(item.label) }}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </optgroup>
                             {% if 'luar_area' in preset_simulasi %}
                                 {% set item = preset_simulasi['luar_area'] %}
                                 <optgroup label="{{ t.loc_group_outside }}">

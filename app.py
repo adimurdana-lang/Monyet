@@ -226,7 +226,7 @@ def api_cek_lokasi():
         return jsonify(
             {
                 "valid": False,
-                "pesan": "Lokasi Anda berada di luar area Pura Uluwatu & Sangeh Monkey Forest.",
+                "pesan": "Lokasi Anda berada di luar area Pura Uluwatu, Sangeh Monkey Forest, dan Undiksha Denpasar.",
             }
         )
 
@@ -324,7 +324,7 @@ def kirim_laporan():
     area = keamanan.deteksi_area(lokasi)
     if not area:
         flash(
-            "Laporan ditolak: Anda berada di luar area wisata Uluwatu dan Sangeh.",
+            "Laporan ditolak: Anda berada di luar area Pura Uluwatu, Sangeh, dan Undiksha Denpasar.",
             "error",
         )
         return redirect(url_for("halaman_utama"))

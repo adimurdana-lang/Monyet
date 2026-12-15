@@ -36,6 +36,12 @@ class ValidasiKeamanan:
             "pusat": Lokasi(-8.4816, 115.2066),
             "radius_meter": 1000.0,
         },
+        "undiksha": {
+            "kode": "undiksha",
+            "nama": "Undiksha Denpasar (Sesetan)",
+            "pusat": Lokasi(-8.7056, 115.2189),
+            "radius_meter": 1000.0,
+        },
     }
 
     # Titik preset untuk tombol simulasi lokasi saat pengujian/presentasi di laptop
@@ -59,6 +65,16 @@ class ValidasiKeamanan:
             "label": "Sangeh (Gerbang Masuk)",
             "lat": -8.4833,
             "lng": 115.2054,
+        },
+        "undiksha_auditorium": {
+            "label": "Undiksha Denpasar (Auditorium)",
+            "lat": -8.70595,
+            "lng": 115.21865,
+        },
+        "undiksha_pegok": {
+            "label": "Undiksha Denpasar (Lapangan Pegok)",
+            "lat": -8.70525,
+            "lng": 115.21944,
         },
         "luar_area": {
             "label": "Denpasar (Di Luar Area)",

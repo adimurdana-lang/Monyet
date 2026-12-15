@@ -180,7 +180,22 @@ def test_produksi_tanpa_password_awal_tidak_membuat_akun_demo(tmp_path):
 def test_produksi_dengan_password_awal(tmp_path):
     hasil = _impor_app(tmp_path, FLASK_SECRET_KEY="x" * 64, PAWANG_PASSWORD_AWAL="rahasia-panjang-123")
     assert hasil.returncode == 0, hasil.stderr
-    assert hasil.stdout.split() == ["0", "4"]
+    assert hasil.stdout.split() == ["0", "6"]
+
+
+def test_area_undiksha_denpasar_geofencing_dan_pawang(app):
+    klien = buat_klien(app, ip="36.80.6.6")
+    resp = klien.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["valid"] is True
+    assert data["area_kode"] == "undiksha"
+    assert len(data["daftar_pawang"]) == 2
+    assert data["pawang_terdekat"]["nama"] == "I Putu Gede"
+
+    # Titik luar area Denpasar Utara tetap ditolak geofencing
+    luar = klien.get("/api/cek-lokasi?lat=-8.6500&lng=115.2167").get_json()
+    assert luar["valid"] is False
 
 
 def test_debug_tidak_menyala_secara_default():
