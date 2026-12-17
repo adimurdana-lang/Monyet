@@ -40,7 +40,7 @@ class SistemPawang:
 
     PAWANG_GPS_AKTIF_MENIT = 5
     AUTO_REASSIGN_DETIK = 120
-    MAKS_PESAN_CEPAT = 30
+    BATAS_MENUNGGU_JAM = 6  # Laporan 'menunggu' lebih lama dari ini ditutup otomatis
 
     @staticmethod
     def gps_masih_aktif(gps_updated_at: str | None) -> bool:
@@ -171,6 +171,44 @@ class SistemPawang:
                 (pawang_id,),
             )
 
+    def mulai_bertugas(self, pawang: Pawang) -> None:
+        """Setelah logout, login berikutnya dimulai dari pos jaga (bukan posisi GPS terakhir)."""
+        if pawang.status != Pawang.STATUS_OFFLINE:
+            return
+        if self.sedang_menangani_laporan(pawang.id):
+            self.ubah_status_pawang(pawang, Pawang.STATUS_SIBUK)
+            return
+        pos_awal = self._db.koordinat_pos_awal(pawang.username)
+        if pos_awal:
+            with self._db.get_koneksi() as conn:
+                conn.execute(
+                    "UPDATE pawang SET lat = ?, lng = ? WHERE id = ?;", (*pos_awal, pawang.id)
+                )
+        self.ubah_status_pawang(pawang, Pawang.STATUS_TERSEDIA)
+
+    def selesai_bertugas(self, pawang: Pawang) -> None:
+        """Saat logout: GPS dimatikan dan laporan yang menunggu dialihkan ke petugas lain."""
+        self.matikan_gps_pawang(pawang.id)
+        self.ubah_status_pawang(pawang, Pawang.STATUS_OFFLINE)
+
+    def tutup_laporan_basi(self) -> None:
+        """Menutup laporan 'menunggu' yang terlalu lama agar antrean tidak menumpuk selamanya."""
+        batas = (sekarang() - timedelta(hours=self.BATAS_MENUNGGU_JAM)).isoformat(
+            timespec="seconds"
+        )
+        with self._db.get_koneksi() as conn:
+            basi = conn.execute(
+                "SELECT id, foto_filename FROM laporan WHERE status = 'menunggu' AND created_at < ?;",
+                (batas,),
+            ).fetchall()
+        for row in basi:
+            with self._db.get_koneksi() as conn:
+                cursor = conn.execute(
+                    "DELETE FROM laporan WHERE id = ? AND status = 'menunggu';", (row["id"],)
+                )
+            if cursor.rowcount:
+                self._hapus_file_foto(row["foto_filename"])
+
     def buat_laporan(
         self,
         pelapor: Pelapor,
@@ -179,7 +217,9 @@ class SistemPawang:
         catatan: str,
         lokasi: Lokasi,
         foto_filename: str | None = None,
-    ) -> Laporan:
+        lokasi_manual: bool = False,
+    ) -> Laporan | None:
+        """Menyimpan laporan baru. None jika perangkat ini ternyata sudah punya laporan aktif."""
         laporan = Laporan(
             area_wisata=area_wisata,
             nama_pelapor=pelapor.nama,
@@ -201,14 +241,19 @@ class SistemPawang:
 
         waktu = sekarang_iso()
         with self._db.get_koneksi() as conn:
+            # Cek + simpan dalam satu perintah agar dua kiriman bersamaan tidak lolos keduanya.
             cursor = conn.execute(
                 """
                 INSERT INTO laporan (
                     area_wisata, nama_pelapor, jenis_barang, warna_baju, ciri_pakaian, catatan,
-                    foto_filename, lat, lng, pelapor_gps_updated_at, ip_pelapor, perangkat_id,
-                    id_pawang, jarak_pawang, status, created_at, updated_at
+                    foto_filename, lat, lng, pelapor_gps_updated_at, lokasi_manual, ip_pelapor,
+                    perangkat_id, id_pawang, jarak_pawang, status, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM laporan
+                    WHERE perangkat_id = ? AND status IN ('menunggu', 'diproses')
+                );
                 """,
                 (
                     laporan.area_wisata,
@@ -221,6 +266,7 @@ class SistemPawang:
                     laporan.lokasi_kejadian.lat,
                     laporan.lokasi_kejadian.lng,
                     waktu,
+                    int(lokasi_manual),
                     laporan.ip_pelapor,
                     laporan.perangkat_id,
                     laporan.id_pawang,
@@ -228,9 +274,13 @@ class SistemPawang:
                     laporan.status,
                     waktu,
                     waktu,
+                    laporan.perangkat_id,
                 ),
             )
-            laporan.id = cursor.lastrowid
+        if cursor.rowcount == 0:
+            self._hapus_file_foto(foto_filename)
+            return None
+        laporan.id = cursor.lastrowid
         return laporan
 
     def perbarui_lokasi_pelapor(self, laporan_id: int, lokasi: Lokasi) -> dict | None:
@@ -352,40 +402,7 @@ class SistemPawang:
                 gps_live=gps_live,
             )
         )
-        tunggu_detik = 0
-        if data.get("status") == Laporan.STATUS_MENUNGGU and data.get("updated_at"):
-            try:
-                tunggu_detik = max(
-                    0,
-                    int((sekarang() - datetime.fromisoformat(data["updated_at"])).total_seconds()),
-                )
-            except ValueError:
-                tunggu_detik = 0
-        data["tunggu_detik"] = tunggu_detik
-        data["reassign_sisa_detik"] = max(0, self.AUTO_REASSIGN_DETIK - tunggu_detik)
-        ada_lain = False
-        if data.get("status") == Laporan.STATUS_MENUNGGU and data.get("area_wisata"):
-            ada_lain = any(
-                p.is_tersedia() and p.id != data.get("id_pawang")
-                for p in self.ambil_semua_pawang(data["area_wisata"])
-            )
-        data["ada_pawang_lain"] = ada_lain
         return data
-
-    def ambil_detail_laporan(self, laporan_id: int) -> dict | None:
-        with self._db.get_koneksi() as conn:
-            row = conn.execute(
-                """
-                SELECT l.*, p.nama AS nama_pawang, p.pos_jaga AS pos_pawang,
-                       p.lat AS pawang_lat, p.lng AS pawang_lng,
-                       p.gps_updated_at AS pawang_gps_updated_at
-                FROM laporan l
-                LEFT JOIN pawang p ON l.id_pawang = p.id
-                WHERE l.id = ?;
-                """,
-                (laporan_id,),
-            ).fetchone()
-        return self._format_detail_laporan(row) if row else None
 
     def coba_auto_reassign(self, laporan_id: int, paksa: bool = False) -> dict | None:
         """
@@ -463,7 +480,7 @@ class SistemPawang:
 
     def alihkan_laporan_menunggu_dari_pawang(self, pawang_id: int) -> int:
         """
-        Saat pawang berubah status menjadi 'sibuk', laporan 'menunggu' miliknya
+        Saat pawang tidak lagi tersedia (sibuk atau logout), laporan 'menunggu' miliknya
         otomatis dialihkan ke pawang tersedia lain (atau dikembalikan ke antrean).
         """
         with self._db.get_koneksi() as conn:
@@ -565,7 +582,7 @@ class SistemPawang:
                 "UPDATE pawang SET status = ? WHERE id = ?;",
                 (pawang.status, pawang.id),
             )
-        if status_baru == Pawang.STATUS_SIBUK:
+        if status_baru != Pawang.STATUS_TERSEDIA:
             self.alihkan_laporan_menunggu_dari_pawang(pawang.id)
 
     def sedang_menangani_laporan(self, pawang_id: int) -> bool:
@@ -578,14 +595,17 @@ class SistemPawang:
         return row is not None
 
     def _buka_status_jika_kosong(self, pawang: Pawang) -> None:
-        if not self.sedang_menangani_laporan(pawang.id):
+        """Kembali 'tersedia' setelah tugas ditutup, kecuali petugas sudah logout di tengah tugas."""
+        if pawang.status == Pawang.STATUS_SIBUK and not self.sedang_menangani_laporan(pawang.id):
             self.ubah_status_pawang(pawang, Pawang.STATUS_TERSEDIA)
 
     def ambil_laporan_untuk_pawang(self, pawang: Pawang) -> list[dict]:
         """
         Menampilkan laporan aktif di area yang sama: seluruh laporan 'menunggu'
-        plus laporan 'diproses' yang sedang ditangani pawang ini.
+        plus laporan 'diproses' yang sedang ditangani pawang ini. Yang menunggu paling
+        lama tampil lebih dulu agar tidak terpotong LIMIT saat antrean panjang.
         """
+        self.tutup_laporan_basi()
         with self._db.get_koneksi() as conn:
             rows = conn.execute(
                 """
@@ -600,7 +620,7 @@ class SistemPawang:
                         WHEN 'diproses' THEN 1
                         ELSE 2
                     END,
-                    l.id DESC
+                    l.id ASC
                 LIMIT 30;
                 """,
                 (pawang.area_tugas, pawang.id),
@@ -643,6 +663,14 @@ class SistemPawang:
             ).fetchone()
         status_p = row_p["status"] if row_p else pawang.status
         return f"{lap['n']}-{lap['t']}-{selesai_n}-{blok}-{status_p}"
+
+    @staticmethod
+    def _hapus_laporan(conn, row) -> bool:
+        """Menghapus laporan hanya jika statusnya belum berubah sejak `row` dibaca."""
+        cursor = conn.execute(
+            "DELETE FROM laporan WHERE id = ? AND status = ?;", (row["id"], row["status"])
+        )
+        return cursor.rowcount > 0
 
     def proses_aksi_laporan(
         self, pawang: Pawang, laporan_id: int, aksi: str
@@ -691,6 +719,8 @@ class SistemPawang:
             if aksi == "selesai":
                 laporan.tandai_selesai()
                 with self._db.get_koneksi() as conn:
+                    if not self._hapus_laporan(conn, row):
+                        return False, "Laporan sudah ditutup sebelumnya."
                     conn.execute(
                         """
                         INSERT INTO log_selesai (
@@ -717,19 +747,19 @@ class SistemPawang:
                             waktu,
                         ),
                     )
-                    conn.execute("DELETE FROM pesan_cepat WHERE laporan_id = ?;", (laporan.id,))
-                    conn.execute("DELETE FROM laporan WHERE id = ?;", (laporan.id,))
                 self._hapus_file_foto(row["foto_filename"])
-                self._buka_status_jika_kosong(pawang)
+                if row["status"] == Laporan.STATUS_DIPROSES:
+                    self._buka_status_jika_kosong(pawang)
                 return True, f"Laporan #{laporan.id} selesai ditangani dan dibersihkan dari antrean."
 
             if aksi == "palsu":
                 laporan.tandai_palsu()
                 with self._db.get_koneksi() as conn:
-                    conn.execute("DELETE FROM pesan_cepat WHERE laporan_id = ?;", (laporan.id,))
-                    conn.execute("DELETE FROM laporan WHERE id = ?;", (laporan.id,))
+                    if not self._hapus_laporan(conn, row):
+                        return False, "Laporan sudah ditutup sebelumnya."
                 self._hapus_file_foto(row["foto_filename"])
-                self._buka_status_jika_kosong(pawang)
+                if row["status"] == Laporan.STATUS_DIPROSES:
+                    self._buka_status_jika_kosong(pawang)
                 self._keamanan.blokir_perangkat(
                     laporan.perangkat_id,
                     laporan.ip_pelapor,
@@ -763,7 +793,6 @@ class SistemPawang:
             return False, "error", str(err)
 
         with self._db.get_koneksi() as conn:
-            conn.execute("DELETE FROM pesan_cepat WHERE laporan_id = ?;", (laporan.id,))
             cursor = conn.execute(
                 """
                 DELETE FROM laporan
@@ -800,6 +829,17 @@ class SistemPawang:
                 (area.lower(), limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def laporan_sudah_selesai(self, laporan_id: object, perangkat_id: str | None) -> bool:
+        """True jika laporan milik perangkat ini sudah ditandai selesai oleh petugas."""
+        if type(laporan_id) is not int or not perangkat_id:
+            return False
+        with self._db.get_koneksi() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM log_selesai WHERE laporan_id = ? AND perangkat_id = ? LIMIT 1;",
+                (laporan_id, perangkat_id),
+            ).fetchone()
+        return row is not None
 
     def ringkasan_area(self, area: str) -> dict:
         """Mengembalikan ringkasan jumlah laporan aktif & selesai untuk dashboard petugas."""
@@ -839,89 +879,6 @@ class SistemPawang:
                 (blokir_id, area.lower()),
             )
         return cursor.rowcount > 0
-
-    def kirim_pesan_cepat(
-        self, laporan_id: int, pengirim: str, nama_pengirim: str, isi: str
-    ) -> dict | None:
-        """Menyimpan pesan cepat pelapor <-> pawang pada laporan yang masih aktif."""
-        if pengirim not in ("pelapor", "pawang"):
-            return None
-        teks = " ".join(str(isi or "").split())[:140]
-        if not teks:
-            return None
-
-        waktu = sekarang_iso()
-        nama_aman = (nama_pengirim or "").strip()[:60]
-        with self._db.get_koneksi() as conn:
-            aktif = conn.execute(
-                "SELECT 1 FROM laporan WHERE id = ? AND status IN ('menunggu', 'diproses') LIMIT 1;",
-                (laporan_id,),
-            ).fetchone()
-            if not aktif:
-                return None
-
-            jumlah = conn.execute(
-                "SELECT COUNT(*) FROM pesan_cepat WHERE laporan_id = ?;",
-                (laporan_id,),
-            ).fetchone()[0]
-            if jumlah >= self.MAKS_PESAN_CEPAT:
-                kelebihan = int(jumlah) - self.MAKS_PESAN_CEPAT + 1
-                conn.execute(
-                    """
-                    DELETE FROM pesan_cepat
-                    WHERE id IN (
-                        SELECT id FROM pesan_cepat
-                        WHERE laporan_id = ?
-                        ORDER BY id ASC
-                        LIMIT ?
-                    );
-                    """,
-                    (laporan_id, kelebihan),
-                )
-
-            cur = conn.execute(
-                """
-                INSERT INTO pesan_cepat (laporan_id, pengirim, nama_pengirim, isi, created_at)
-                VALUES (?, ?, ?, ?, ?);
-                """,
-                (laporan_id, pengirim, nama_aman, teks, waktu),
-            )
-            msg_id = cur.lastrowid
-
-        return {
-            "id": msg_id,
-            "laporan_id": laporan_id,
-            "pengirim": pengirim,
-            "nama_pengirim": nama_aman,
-            "isi": teks,
-            "jam": waktu[11:16],
-            "created_at": waktu,
-        }
-
-    def ambil_pesan_cepat(self, laporan_id: int, limit: int = 30) -> list[dict]:
-        with self._db.get_koneksi() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, laporan_id, pengirim, nama_pengirim, isi, created_at
-                FROM pesan_cepat
-                WHERE laporan_id = ?
-                ORDER BY id ASC
-                LIMIT ?;
-                """,
-                (laporan_id, limit),
-            ).fetchall()
-        return [
-            {
-                "id": r["id"],
-                "laporan_id": r["laporan_id"],
-                "pengirim": r["pengirim"],
-                "nama_pengirim": r["nama_pengirim"],
-                "isi": r["isi"],
-                "jam": str(r["created_at"])[11:16],
-                "created_at": r["created_at"],
-            }
-            for r in rows
-        ]
 
     def foto_boleh_dilihat(
         self, foto_filename: str, perangkat_id: str | None, pawang: Pawang | None

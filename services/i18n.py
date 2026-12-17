@@ -4,6 +4,8 @@ Nilai input di form & database tetap memakai label kanonik Indonesia agar
 validasi dan penyimpanan data konsisten untuk kedua bahasa.
 """
 
+import re
+
 LANG_VALID = ("id", "en")
 
 OPTION_EN = {
@@ -52,7 +54,6 @@ TEXTS = {
         "nav_label": "Navigasi pengunjung",
         "nav_report": "Lapor",
         "nav_status": "Status",
-        "nav_status_empty": "Belum ada laporan aktif",
         "btn_close": "Tutup",
         "lightbox_label": "Pratinjau foto penuh",
         "lightbox_alt": "Foto situasi penuh",
@@ -66,15 +67,9 @@ TEXTS = {
         # Index (Home)
         "index_title": "SiPawang Bali: Panggil Pawang Uluwatu, Sangeh & Undiksha",
         "hero_h1": "Barang diambil monyet? Laporkan sekarang!",
-        "hero_pill_init": "Khusus wilayah Uluwatu, Sangeh & Undiksha",
-        "hero_pill_outside": "Di luar wilayah layanan",
-        "hero_pill_uluwatu": "Wilayah Uluwatu",
-        "hero_pill_sangeh": "Wilayah Sangeh",
-        "hero_pill_undiksha": "Wilayah Undiksha Denpasar",
         "hero_sub": "Pilih titik lokasimu untuk melihat posisi pawang di peta dan memanggil yang terdekat. Gratis dari pengelola wisata.",
         "loc_group_aria": "Pilih lokasi GPS atau simulasi",
         "btn_gps": "GPS",
-        "btn_gps_aria": "Gunakan GPS",
         "btn_to_form_aria": "Ke form laporan",
         "map_top_idle": "Mendeteksi GPS...",
         "map_scanning": "Memindai area...",
@@ -84,9 +79,6 @@ TEXTS = {
         "map_gps_ask": "Meminta GPS...",
         "map_gps_denied": "GPS ditolak",
         "map_your_pos": "Posisimu",
-        "wf_1": "Cek area",
-        "wf_2": "Cari pawang",
-        "wf_3": "Kunci terdekat",
         "dispatch_idle_title": "Mendeteksi lokasi GPS Anda",
         "dispatch_idle_desc": "Izinkan akses lokasi browser, atau pilih titik simulasi Uluwatu, Sangeh, atau Undiksha di atas.",
         "dispatch_checking": "Memeriksa koordinat di peta",
@@ -99,27 +91,19 @@ TEXTS = {
         "dispatch_denied_title": "Izin GPS ditolak",
         "dispatch_denied_desc": "Gunakan pilihan titik simulasi Uluwatu, Sangeh, atau Undiksha di atas untuk mencoba.",
         "ready_count_fmt": "{n} siap",
-        "nearest_fmt": "Terdekat · {m} m",
         "busy_label": "Sibuk",
         "priority_queue": "Antrean prioritas",
-        "sec_item_title": "Barang yang diambil",
-        "sec_item_hint": "Boleh pilih lebih dari satu",
         "err_item": "Pilih minimal satu barang yang diambil monyet.",
         "lbl_item_other": "Nama barang",
         "ph_item_other": "Misal dompet, jam tangan, kunci motor",
-        "sec_color_title": "Warna pakaianmu",
-        "sec_color_hint": "Pilih satu",
         "lbl_color_other": "Warna pakaian",
         "ph_color_other": "Misal krem, biru dongker, motif batik",
         "sec_trait_title": "Ciri khas pakaian",
-        "sec_trait_hint": "Boleh pilih beberapa",
         "ph_trait_detail": "Tambahan opsional, misal bawa payung biru atau celana jeans",
         "sec_note_title": "Patokan dan foto situasi",
-        "sec_note_hint": "Opsional",
         "lbl_landmark": "Patokan sekitar posisimu",
         "ph_landmark": "Dekat gapura pura, monyet naik ke atap gazebo",
         "photo_note_html": "Foto <strong>monyet yang mengambil barang Anda</strong>, arah larinya, atau <strong>lokasi sekitar Anda saat ini</strong> agar pawang lebih cepat menemukan.",
-        "cam_cta": "Buka kamera atau pilih foto",
         "cam_formats": "JPG, PNG, atau WEBP · Kompres otomatis agar cepat terkirim",
         "cam_compressing": "Mengompres foto agar cepat diunggah...",
         "cam_compressed_fmt": "{n} foto siap · total {kb} KB (kompres otomatis)",
@@ -138,7 +122,6 @@ TEXTS = {
         "sum_outfit": "Pakaianmu",
         "sum_extra": "Patokan & Foto",
         "sum_no_landmark": "Tanpa patokan",
-        "sum_has_photo": "Foto terlampir",
         "sum_no_photo": "Tanpa foto",
         "modal_flow_title": "Alur selanjutnya setelah dikirim:",
         "modal_flow_1": "Laporan langsung masuk ke pawang terdekat di area tersebut.",
@@ -148,8 +131,6 @@ TEXTS = {
         "modal_send_no": "Periksa lagi",
         # Status page
         "status_title": "Laporan Anda: SiPawang Bali",
-        "status_bar": "Laporan Anda",
-        "back_aria": "Kembali",
         "st_menunggu": "Menunggu",
         "st_diproses": "Menuju lokasi",
         "st_selesai": "Selesai",
@@ -174,6 +155,8 @@ TEXTS = {
         "cancel_modal_yes": "Ya, batalkan laporan",
         "status_auto_note": "Status diperbarui otomatis. Tetap di tempat aman dan jangan kejar monyet sendirian.",
         "map_your_point": "Titikmu",
+        "closed_title": "Laporanmu sudah selesai",
+        "closed_desc": "Pawang sudah menandai laporanmu selesai ditangani. Terima kasih, dan jaga barang bawaanmu dari monyet.",
         "status_empty_title": "Belum ada laporan",
         "status_empty_desc": "Anda belum memiliki laporan aktif saat ini. Jika barang diambil monyet di area Uluwatu, Sangeh, atau Undiksha Denpasar, buat laporan cepat agar pawang terdekat segera membantu.",
         "btn_create_report": "Buat laporan sekarang",
@@ -220,6 +203,9 @@ TEXTS = {
         "btn_take": "Menuju lokasi",
         "btn_done": "Selesai",
         "btn_fake": "Palsu",
+        "done_modal_title": "Selesaikan laporan ini?",
+        "done_modal_desc_fmt": "Laporan #{id} akan dipindahkan ke log selesai dan fotonya dihapus. Pastikan barang sudah ditangani.",
+        "done_modal_yes": "Ya, sudah selesai",
         "fake_modal_title": "Tandai laporan palsu?",
         "fake_modal_desc_fmt": "Laporan #{id} akan dihapus dari antrean dan perangkat pelapor diblokir selama 24 jam.",
         "fake_modal_yes": "Ya, tandai palsu",
@@ -249,11 +235,9 @@ TEXTS = {
         "inc_landmark": "Patokan",
         "inc_no_landmark": "Tidak ada patokan",
         "inc_view_list": "Lihat di daftar",
-        "no_login_badge": "Tanpa Login · Gratis",
         "step1_title": "Tentukan Lokasi Anda",
         "step2_title": "Formulir Laporan Cepat",
         "step2_sub": "Isi singkat agar pawang segera mengenali Anda di lokasi.",
-        "required_badge": "Wajib",
         "optional_badge": "Opsional",
         "btn_gps_full": "Gunakan GPS",
         "ph_select_loc": "Atau pilih titik simulasi",
@@ -278,14 +262,12 @@ TEXTS = {
         "gps_pawang_outside": "GPS aktif (di luar radius area tugas)",
         "gps_pawang_denied": "Izin GPS ditolak · memakai titik pos jaga",
         "gps_pawang_unsup": "Browser tidak mendukung GPS",
-        "gps_pawang_btn": "Perbarui GPS",
         "lbl_reporter_name": "Nama Anda",
         "ph_reporter_name": "Tulis nama panggilanmu (mis. Budi)",
         "dl_reporter": "Pelapor",
         "sum_reporter": "Pelapor",
         "inc_reporter": "Pelapor",
         "log_reporter": "Pelapor",
-        "cam_cta_multi": "Pilih atau ambil foto (maks. 3 foto)",
         "cam_count_fmt": "{n}/3 foto dipilih",
         "cam_max_warn": "Maksimal 3 foto. Hapus salah satu jika ingin mengganti.",
         "sum_photo_count_fmt": "{n} foto",
@@ -318,7 +300,6 @@ TEXTS = {
         "nav_label": "Visitor navigation",
         "nav_report": "Report",
         "nav_status": "Status",
-        "nav_status_empty": "No active report",
         "btn_close": "Close",
         "lightbox_label": "Full photo preview",
         "lightbox_alt": "Full situation photo",
@@ -332,15 +313,9 @@ TEXTS = {
         # Index (Home)
         "index_title": "SiPawang Bali: Summon a Monkey Handler in Uluwatu, Sangeh & Undiksha",
         "hero_h1": "Monkey took your item? Report now!",
-        "hero_pill_init": "Uluwatu, Sangeh & Undiksha areas",
-        "hero_pill_outside": "Outside supported areas",
-        "hero_pill_uluwatu": "Uluwatu Area",
-        "hero_pill_sangeh": "Sangeh Area",
-        "hero_pill_undiksha": "Undiksha Denpasar Area",
         "hero_sub": "Select your location to see nearby handlers on the map and summon the closest one. Free of charge by site management.",
         "loc_group_aria": "Select GPS or simulated location",
         "btn_gps": "GPS",
-        "btn_gps_aria": "Use GPS",
         "btn_to_form_aria": "Jump to report form",
         "map_top_idle": "Detecting GPS...",
         "map_scanning": "Scanning area...",
@@ -350,9 +325,6 @@ TEXTS = {
         "map_gps_ask": "Requesting GPS...",
         "map_gps_denied": "GPS denied",
         "map_your_pos": "You",
-        "wf_1": "Verify area",
-        "wf_2": "Find handler",
-        "wf_3": "Lock nearest",
         "dispatch_idle_title": "Detecting your GPS location",
         "dispatch_idle_desc": "Allow browser location access, or pick a Uluwatu, Sangeh, or Undiksha spot above.",
         "dispatch_checking": "Checking coordinates on map",
@@ -365,27 +337,19 @@ TEXTS = {
         "dispatch_denied_title": "GPS permission denied",
         "dispatch_denied_desc": "Use one of the Uluwatu, Sangeh, or Undiksha simulation spots above to test.",
         "ready_count_fmt": "{n} ready",
-        "nearest_fmt": "Nearest · {m} m",
         "busy_label": "Busy",
         "priority_queue": "Priority queue",
-        "sec_item_title": "Item(s) taken",
-        "sec_item_hint": "Select one or more",
         "err_item": "Please select at least one item taken by the monkey.",
         "lbl_item_other": "Item name",
         "ph_item_other": "e.g. wallet, watch, motorbike key",
-        "sec_color_title": "Your outfit color",
-        "sec_color_hint": "Choose one",
         "lbl_color_other": "Outfit color",
         "ph_color_other": "e.g. beige, navy blue, batik pattern",
         "sec_trait_title": "Outfit details",
-        "sec_trait_hint": "Select any that match",
         "ph_trait_detail": "Optional note, e.g. blue umbrella or denim jeans",
         "sec_note_title": "Landmark and photo",
-        "sec_note_hint": "Optional",
         "lbl_landmark": "Nearby landmark",
         "ph_landmark": "Near the temple gate, monkey climbed onto gazebo roof",
         "photo_note_html": "Take a photo of <strong>the monkey holding your item</strong>, where it ran, or <strong>your surroundings</strong> so the handler can spot you faster.",
-        "cam_cta": "Open camera or choose photo",
         "cam_formats": "JPG, PNG, or WEBP · Auto-compressed for fast upload",
         "cam_compressing": "Compressing photo for fast upload...",
         "cam_compressed_fmt": "{n} photo(s) ready · {kb} KB total (auto-compressed)",
@@ -404,7 +368,6 @@ TEXTS = {
         "sum_outfit": "Your outfit",
         "sum_extra": "Landmark & Photo",
         "sum_no_landmark": "No landmark",
-        "sum_has_photo": "Photo attached",
         "sum_no_photo": "No photo",
         "modal_flow_title": "What happens next:",
         "modal_flow_1": "Your report is sent directly to the nearest handler in the area.",
@@ -414,8 +377,6 @@ TEXTS = {
         "modal_send_no": "Review again",
         # Status page
         "status_title": "Your Report: SiPawang Bali",
-        "status_bar": "Your Report",
-        "back_aria": "Back",
         "st_menunggu": "Waiting",
         "st_diproses": "On the way",
         "st_selesai": "Completed",
@@ -440,6 +401,8 @@ TEXTS = {
         "cancel_modal_yes": "Yes, cancel report",
         "status_auto_note": "Status updates automatically. Stay safe and do not chase the monkey alone.",
         "map_your_point": "Your pin",
+        "closed_title": "Your report is complete",
+        "closed_desc": "The handler has marked your report as completed. Thank you, and keep your belongings safe from the monkeys.",
         "status_empty_title": "No active report yet",
         "status_empty_desc": "You don't have an active report right now. If a monkey took your item in Uluwatu, Sangeh, or Undiksha Denpasar, submit a quick report to summon the nearest handler.",
         "btn_create_report": "Create a report now",
@@ -486,6 +449,9 @@ TEXTS = {
         "btn_take": "On the way",
         "btn_done": "Complete",
         "btn_fake": "Fake",
+        "done_modal_title": "Complete this report?",
+        "done_modal_desc_fmt": "Report #{id} will move to the completed log and its photos will be deleted. Make sure the item has been handled.",
+        "done_modal_yes": "Yes, it is done",
         "fake_modal_title": "Mark report as fake?",
         "fake_modal_desc_fmt": "Report #{id} will be removed from the queue and the sender's device will be blocked for 24 hours.",
         "fake_modal_yes": "Yes, mark fake",
@@ -515,11 +481,9 @@ TEXTS = {
         "inc_landmark": "Landmark",
         "inc_no_landmark": "No landmark",
         "inc_view_list": "View in list",
-        "no_login_badge": "No Login · Free",
         "step1_title": "Set Your Location",
         "step2_title": "Quick Report Form",
         "step2_sub": "Keep it brief so the handler can spot you right away.",
-        "required_badge": "Required",
         "optional_badge": "Optional",
         "btn_gps_full": "Use My GPS",
         "ph_select_loc": "Or pick a simulation spot",
@@ -544,14 +508,12 @@ TEXTS = {
         "gps_pawang_outside": "Live GPS active (outside duty area)",
         "gps_pawang_denied": "GPS denied · using post coordinates",
         "gps_pawang_unsup": "Browser does not support GPS",
-        "gps_pawang_btn": "Refresh GPS",
         "lbl_reporter_name": "Your name",
         "ph_reporter_name": "Enter your name (e.g. Alex)",
         "dl_reporter": "Reporter",
         "sum_reporter": "Reporter",
         "inc_reporter": "Reporter",
         "log_reporter": "Reporter",
-        "cam_cta_multi": "Select or take photos (max 3)",
         "cam_count_fmt": "{n}/3 photos selected",
         "cam_max_warn": "Maximum 3 photos allowed. Remove one to replace.",
         "sum_photo_count_fmt": "{n} photo(s)",
@@ -581,6 +543,76 @@ TEXTS = {
     },
 }
 
+# Pesan server (flash & alasan blokir) ditulis dalam Bahasa Indonesia di kode, lalu
+# diterjemahkan di sini saat ditampilkan. {nama} cocok dengan bagian yang berubah-ubah.
+PESAN_EN = {
+    # Umum & form laporan
+    "Ukuran foto terlalu besar. Coba unggah foto lebih kecil atau kurangi jumlah foto.": "Photos are too large. Try smaller or fewer photos.",
+    "Sesi form sudah habis. Muat ulang halaman lalu coba lagi.": "Your form session has expired. Reload the page and try again.",
+    "Laporan tidak bisa diproses.": "This report could not be processed.",
+    "Lokasi belum terdeteksi. Aktifkan GPS atau pilih lokasi simulasi.": "Location not detected. Turn on GPS or pick a simulated location.",
+    "Koordinat GPS tidak valid.": "Invalid GPS coordinates.",
+    "Laporan ditolak: Anda berada di luar area Pura Uluwatu, Sangeh, dan Undiksha Denpasar.": "Report declined: you are outside the Uluwatu Temple, Sangeh, and Undiksha Denpasar areas.",
+    "Pilih minimal satu barang yang diambil monyet.": "Choose at least one item the monkey took.",
+    "Silakan tuliskan nama barang yang diambil pada kolom 'Lainnya'.": "Please enter the name of the item in the 'Other' field.",
+    "Silakan pilih warna pakaian Anda agar mudah dikenali pawang.": "Please choose your clothing color so the handler can recognize you.",
+    "Silakan tuliskan warna pakaian Anda pada kolom 'Lainnya'.": "Please enter your clothing color in the 'Other' field.",
+    "Maksimal {n} foto yang dapat diunggah.": "You can upload up to {n} photos.",
+    "Laporan dikirim. Pawang terdekat telah diberitahu": "Report sent. The nearest handler has been notified",
+    "Laporan masuk antrean. Semua pawang sedang sibuk, laporanmu diteruskan begitu ada yang siap.": "Your report is in the queue. All handlers are busy, and it will be passed on as soon as one is ready.",
+    # Foto
+    "Format foto harus JPG, JPEG, PNG, atau WEBP.": "Photos must be JPG, JPEG, PNG, or WEBP.",
+    "File foto kosong.": "The photo file is empty.",
+    "Ukuran foto terlalu besar (maksimal 15 MB sebelum kompresi).": "The photo is too large (15 MB maximum before compression).",
+    "File yang diunggah bukan gambar yang valid.": "The uploaded file is not a valid image.",
+    "File foto rusak atau tidak dapat diproses sebagai gambar valid.": "The photo file is damaged or could not be read as an image.",
+    # Status & pembatalan
+    "Laporan tidak ditemukan.": "Report not found.",
+    "Akses status melalui URL ID tidak diizinkan.": "Opening a status page by report ID is not allowed.",
+    "Laporan sudah ditutup sebelumnya.": "This report was already closed.",
+    "Laporan dibatalkan.": "Report cancelled.",
+    "Peringatan ({n}/{maks}): membatalkan laporan {sisa} kali lagi dalam {menit} menit akan membuat perangkatmu diblokir sementara.": "Warning ({n}/{maks}): cancelling {sisa} more time(s) within {menit} minutes will temporarily block your device.",
+    "Perangkatmu diblokir sementara selama {jam} jam karena membatalkan laporan {n} kali dalam {menit} menit.": "Your device is blocked for {jam} hour(s) for cancelling {n} reports within {menit} minutes.",
+    # Batas & blokir
+    "Anda masih memiliki laporan yang sedang ditangani. Silakan pantau status laporan Anda.": "You still have an active report. Please follow its status here.",
+    "Terlalu banyak laporan aktif dari jaringan ini. Coba lagi sebentar lagi.": "Too many active reports from this network. Please try again shortly.",
+    "Mohon tunggu {n} detik sebelum mengirim laporan baru.": "Please wait {n} seconds before sending a new report.",
+    "Akses pelaporan perangkat Anda diblokir sementara hingga {waktu} karena: {alasan}.": "Reporting from your device is temporarily blocked until {waktu}. Reason: {alasan}.",
+    "Laporan #{id} ditandai palsu oleh {nama}": "Report #{id} was marked fake by {nama}",
+    "Membuat dan membatalkan laporan {n}x dalam {menit} menit": "Created and cancelled reports {n}x within {menit} minutes",
+    "{n} perangkat dari jaringan ini diblokir dalam 24 jam": "{n} devices from this network were blocked within 24 hours",
+    # Login petugas
+    "Sesi login habis. Coba masuk lagi.": "Your login session has expired. Please sign in again.",
+    "Terlalu banyak percobaan. Coba lagi dalam beberapa menit.": "Too many attempts. Please try again in a few minutes.",
+    "Username atau password tidak cocok.": "Incorrect username or password.",
+    "Masuk sebagai {nama}": "Signed in as {nama}",
+    # Dashboard petugas
+    "Sesi tidak valid. Coba ulangi.": "Invalid session. Please try again.",
+    "Tidak bisa ubah ke Tersedia saat masih menangani laporan. Selesaikan tugas dulu.": "You cannot switch to Available while handling a report. Finish it first.",
+    "Status diubah ke {status}": "Status changed to {status}",
+    "tersedia": "available",
+    "sibuk": "busy",
+    "Anda hanya dapat menangani laporan di area tugas Anda.": "You can only handle reports in your own area.",
+    "Laporan ini sedang ditangani pawang lain.": "Another handler is already on this report.",
+    "Laporan ini sudah diambil pawang lain.": "Another handler has already taken this report.",
+    "Selesaikan laporan yang sedang kamu tangani dulu sebelum memproses laporan lain.": "Finish your current report before handling another one.",
+    "Hanya laporan berstatus menunggu yang bisa diproses.": "Only waiting reports can be taken.",
+    "Laporan yang sudah ditutup tidak bisa ditugaskan ulang.": "A closed report cannot be reassigned.",
+    "Laporan #{id} sekarang kamu tangani.": "You are now handling report #{id}.",
+    "Laporan #{id} selesai ditangani dan dibersihkan dari antrean.": "Report #{id} is complete and has left the queue.",
+    "Laporan #{id} ditandai palsu, dihapus dari antrean, dan perangkat diblokir 24 jam.": "Report #{id} was marked fake, removed from the queue, and the device is blocked for 24 hours.",
+    "Aksi tidak dikenali.": "Unknown action.",
+    "Blokir perangkat sudah dibuka.": "The device has been unblocked.",
+    "Blokir tidak ditemukan di area tugas Anda.": "That block was not found in your area.",
+}
+
+
+def _pola_pesan(pola: str) -> re.Pattern:
+    return re.compile(re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>.+?)", re.escape(pola)))
+
+
+_POLA_PESAN = [(_pola_pesan(id_), en) for id_, en in PESAN_EN.items() if "{" in id_]
+
 
 def ambil_teks(lang: str) -> dict[str, str]:
     return TEXTS.get(lang, TEXTS["id"])
@@ -600,3 +632,17 @@ def terjemahkan_nilai(nilai: str, lang: str) -> str:
         else:
             hasil.append(item)
     return ", ".join(hasil)
+
+
+def terjemahkan_pesan(pesan: str, lang: str) -> str:
+    """Menerjemahkan pesan server. Pesan yang belum terdaftar tampil apa adanya."""
+    if lang != "en" or not pesan:
+        return pesan
+    if pesan in PESAN_EN:
+        return PESAN_EN[pesan]
+    for pola, en in _POLA_PESAN:
+        cocok = pola.fullmatch(pesan)
+        if cocok:
+            isi = {k: terjemahkan_pesan(v, lang) for k, v in cocok.groupdict().items()}
+            return en.format(**isi)
+    return pesan

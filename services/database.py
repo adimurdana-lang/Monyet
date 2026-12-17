@@ -25,7 +25,7 @@ class Database:
 
     def __init__(self, db_path: str | Path, password_awal_pawang: str | None = None):
         """
-        password_awal_pawang: password untuk 4 akun pawang awal jika tabel masih kosong.
+        password_awal_pawang: password untuk 5 akun pawang awal jika username belum ada.
         None berarti tidak membuat akun apa pun (dipakai di produksi tanpa password yang diatur).
         """
         self._db_path = Path(db_path)
@@ -116,6 +116,7 @@ class Database:
                     lat REAL NOT NULL,
                     lng REAL NOT NULL,
                     pelapor_gps_updated_at TEXT,
+                    lokasi_manual INTEGER NOT NULL DEFAULT 0,
                     ip_pelapor TEXT NOT NULL,
                     perangkat_id TEXT,
                     id_pawang INTEGER,
@@ -125,19 +126,6 @@ class Database:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     FOREIGN KEY (id_pawang) REFERENCES pawang(id)
-                );
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS pesan_cepat (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    laporan_id INTEGER NOT NULL,
-                    pengirim TEXT NOT NULL,
-                    nama_pengirim TEXT NOT NULL DEFAULT '',
-                    isi TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (laporan_id) REFERENCES laporan(id) ON DELETE CASCADE
                 );
                 """
             )
@@ -205,6 +193,7 @@ class Database:
                 ("nama_pelapor", "TEXT NOT NULL DEFAULT 'Pengunjung'"),
                 ("pelapor_gps_updated_at", "TEXT"),
                 ("reassigned_from", "TEXT DEFAULT ''"),
+                ("lokasi_manual", "INTEGER NOT NULL DEFAULT 0"),
             ],
             "log_selesai": [
                 ("perangkat_id", "TEXT"),
@@ -237,7 +226,6 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_riwayat_batal_perangkat ON riwayat_batal(perangkat_id, created_at);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_ip ON gagal_login(ip_address, created_at);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_user ON gagal_login(username, created_at);",
-            "CREATE INDEX IF NOT EXISTS idx_pesan_laporan ON pesan_cepat(laporan_id, id ASC);",
         )
         with self.get_koneksi() as conn:
             for sql in indeks:

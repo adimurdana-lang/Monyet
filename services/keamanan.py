@@ -189,10 +189,13 @@ class ValidasiKeamanan:
         return secrets.token_hex(16)
 
     @staticmethod
-    def cek_csrf(token_form: str | None, token_session: str | None) -> bool:
-        if not token_form or not token_session:
+    def cek_csrf(token_form: object, token_session: str | None) -> bool:
+        # Token dari klien bisa berupa apa saja (angka JSON, huruf non-ASCII), jadi bandingkan byte.
+        if not isinstance(token_form, str) or not token_form or not token_session:
             return False
-        return secrets.compare_digest(token_form, token_session)
+        return secrets.compare_digest(
+            token_form.encode("utf-8", "surrogatepass"), token_session.encode("utf-8")
+        )
 
     @staticmethod
     def cek_honeypot(nilai_field: str | None) -> bool:
@@ -538,7 +541,3 @@ class ValidasiKeamanan:
         if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
             return "WEBP"
         return None
-
-    @staticmethod
-    def _cek_magic_bytes_gambar(data: bytes) -> bool:
-        return ValidasiKeamanan._deteksi_format_magic(data) is not None

@@ -29,6 +29,7 @@ from services import (
     ValidasiKeamanan,
     ambil_teks,
     terjemahkan_nilai,
+    terjemahkan_pesan,
 )
 from services.database import PASSWORD_DEMO
 
@@ -70,14 +71,9 @@ CSP_POLICY = (
 
 def _hitung_versi_aset() -> str:
     h = hashlib.sha256()
-    for rel in (("static", "css", "style.css"), ("static", "js", "map-gojek.js")):
-        p = BASE_DIR.joinpath(*rel)
-        try:
-            h.update(p.read_bytes())
-        except OSError:
-            pass
-    digest = h.hexdigest()[:10]
-    return digest or "1"
+    for p in (BASE_DIR / "static/css/style.css", *sorted((BASE_DIR / "static/js").glob("*.js"))):
+        h.update(p.read_bytes())
+    return h.hexdigest()[:10]
 
 
 VERSI_ASET = _hitung_versi_aset()
@@ -247,6 +243,7 @@ def suntik_global_template():
         "t": ambil_teks(lang),
         "asset_v": VERSI_ASET,
         "opt_label": lambda val: terjemahkan_nilai(val, lang),
+        "teks_pesan": lambda pesan: terjemahkan_pesan(pesan, lang),
     }
 
 
@@ -318,7 +315,11 @@ def api_cek_lokasi():
         )
 
     pawang_terdekat, jarak = sistem.cari_pawang_terdekat(lokasi, area["kode"])
-    semua_pawang = sistem.ambil_semua_pawang(area["kode"])
+    semua_pawang = [
+        p
+        for p in sistem.ambil_semua_pawang(area["kode"])
+        if p.status != Pawang.STATUS_OFFLINE
+    ]
     jumlah_tersedia = sum(1 for p in semua_pawang if p.is_tersedia())
     info_area = keamanan.AREA_WISATA[area["kode"]]
 
@@ -390,13 +391,13 @@ def kirim_laporan():
         return redirect(url_for("halaman_utama"))
 
     # 4. Cek batas laporan aktif & cooldown anti-spam
+    sistem.tutup_laporan_basi()
     aman_batas, pesan_batas, id_aktif = keamanan.cek_batas_laporan(perangkat_id, ip_pelapor)
     if not aman_batas:
         flash(pesan_batas, "error")
         # id_aktif hanya terisi jika laporan itu dibuat oleh perangkat ini sendiri
         if id_aktif:
-            session["punya_laporan_aktif"] = True
-            session.modified = True
+            session["laporan_dipantau"] = id_aktif
             return redirect(url_for("halaman_status"))
         return redirect(url_for("halaman_utama"))
 
@@ -499,11 +500,20 @@ def kirim_laporan():
         catatan=catatan,
         lokasi=lokasi,
         foto_filename=foto_filename,
+        lokasi_manual=request.form.get("sumber_lokasi") == "manual",
     )
+    if laporan is None:
+        # Kiriman kembar (mis. tombol tertekan dua kali): laporan pertama yang dipakai.
+        return redirect(url_for("halaman_status"))
 
-    session["punya_laporan_aktif"] = True
-    session.modified = True
-    flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
+    session["laporan_dipantau"] = laporan.id
+    if laporan.id_pawang:
+        flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
+    else:
+        flash(
+            "Laporan masuk antrean. Semua pawang sedang sibuk, laporanmu diteruskan begitu ada yang siap.",
+            "warning",
+        )
     return redirect(url_for("halaman_status"))
 
 
@@ -511,11 +521,15 @@ def kirim_laporan():
 def halaman_status():
     perangkat_id = baca_perangkat_id_aktif()
     detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
+    baru_selesai = False
     if detail:
-        session["punya_laporan_aktif"] = True
+        session["laporan_dipantau"] = detail["id"]
     else:
-        session.pop("punya_laporan_aktif", None)
-    return render_template("status.html", laporan=detail)
+        # Layar penutup tampil sekali saja, tanpa membuka isi log selesai ke pengunjung.
+        baru_selesai = sistem.laporan_sudah_selesai(
+            session.pop("laporan_dipantau", None), perangkat_id
+        )
+    return render_template("status.html", laporan=detail, baru_selesai=baru_selesai)
 
 
 @app.route("/status/batal", methods=["POST"])
@@ -531,7 +545,7 @@ def batal_laporan():
 
     ok, kategori, pesan = sistem.batalkan_laporan_pelapor(id_aktif)
     if ok:
-        session.pop("punya_laporan_aktif", None)
+        session.pop("laporan_dipantau", None)
     flash(pesan, kategori)
     return redirect(url_for("halaman_utama"))
 
@@ -550,7 +564,7 @@ def api_status_laporan():
     perangkat_id = baca_perangkat_id_aktif()
     detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
     if detail:
-        session["punya_laporan_aktif"] = True
+        session["laporan_dipantau"] = detail["id"]
         return jsonify(
             {
                 "status": detail["status"],
@@ -572,7 +586,7 @@ def api_status_laporan():
                 "eta_berlalu_detik": detail["eta_berlalu_detik"],
             }
         )
-    if session.pop("punya_laporan_aktif", None):
+    if "laporan_dipantau" in session:
         return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
     return jsonify({"error": "not_found"}), 404
 
@@ -657,6 +671,7 @@ def login_pawang():
             return redirect(url_for("login_pawang"))
 
         keamanan.reset_gagal_login(ip_klien, username)
+        sistem.mulai_bertugas(pawang)
         bahasa_aktif = ambil_bahasa()
         perangkat_lama = baca_perangkat_id_aktif()
         session.clear()
@@ -675,10 +690,11 @@ def login_pawang():
 @app.route("/petugas/logout", methods=["POST"])
 def logout_pawang():
     if csrf_valid():
-        pid = session.pop("pawang_id", None)
+        pawang = ambil_pawang_aktif()
+        session.pop("pawang_id", None)
         session["csrf_token"] = keamanan.buat_csrf_token()
-        if pid:
-            sistem.matikan_gps_pawang(pid)
+        if pawang:
+            sistem.selesai_bertugas(pawang)
     return redirect(url_for("login_pawang"))
 
 

@@ -9,15 +9,17 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 ### Pengunjung (Pelapor)
 - **Bilingual (ID / EN) & Light / Dark Mode:** Tombol ganti bahasa **Indonesia / English** (ramah wisatawan mancanegara) serta tema **Terang / Gelap** yang tersimpan otomatis di browser pada seluruh halaman.
 - **Deteksi Lokasi & Peta Interaktif:** Mendukung GPS perangkat dan 7 titik simulasi (Uluwatu, Sangeh, Undiksha Denpasar, serta luar area untuk uji geofencing) dengan peta OpenStreetMap interaktif dan animasi alur 3 langkah (*Cek area -> Cari pawang -> Kunci terdekat*).
-- **Form Pelaporan Cepat:** Multi-pilih barang yang diambil (+ input custom `Lainnya`), 12 warna pakaian (+ `Lainnya`), ciri khas pakaian, patokan lokasi, serta unggah foto situasi dari kamera/galeri hingga 10 MB dengan pratinjau langsung.
+- **Form Pelaporan Cepat:** Multi-pilih barang yang diambil (+ input custom `Lainnya`), 12 warna pakaian (+ `Lainnya`), ciri khas pakaian, patokan lokasi, serta hingga 3 foto situasi dari kamera/galeri (maks. 15 MB per foto, dikompres otomatis) dengan pratinjau langsung.
 - **Pop-up Konfirmasi & Alur:** Sebelum dikirim, pelapor melihat ringkasan data dan 3 langkah penanganan berikutnya.
-- **Pantau Status Real-Time:** Halaman status menampilkan progres (`Dilaporkan -> Menuju lokasi -> Selesai`), peta titik pelapor & pawang, pratinjau foto penuh (*lightbox*), tombol **Batalkan laporan**, serta pembaruan status otomatis melalui polling ringan.
+- **Pantau Status Real-Time:** Halaman status menampilkan progres (`Dilaporkan -> Menuju lokasi -> Selesai`), peta titik pelapor & pawang, pratinjau foto penuh (*lightbox*), tombol **Batalkan laporan**, pembaruan status otomatis melalui polling ringan, serta layar penutup saat petugas menandai laporan selesai. Titik simulasi atau pin yang digeser manual tidak ditimpa GPS asli.
 
 ### Petugas (Pawang)
 - **Portal Terpisah:** URL petugas terpisah dari halaman pengunjung, tanpa tautan login di antarmuka pengunjung dan tanpa daftar akun demo di halaman login.
 - **Notifikasi Getar & Pop-up Panggilan Masuk:** Saat petugas berstatus **Tersedia** dan ada laporan baru masuk, dashboard otomatis menampilkan pop-up panggilan (dengan tombol langsung **Menuju lokasi**), getar perangkat (`navigator.vibrate`), animasi getar, serta nada singkat.
 - **Alur Kerja Terkunci Saat Bertugas:** Saat petugas mengambil laporan (**Menuju lokasi**), status otomatis berubah ke **Sedang sibuk** dan terkunci — petugas tidak dapat mengubah status ke **Tersedia** atau memproses laporan lain sampai laporan aktifnya diselesaikan (**Selesai** / **Palsu**).
 - **Antrean Area & Pembersihan Otomatis:** Seluruh laporan `menunggu` di area tugas terlihat oleh semua pawang area tersebut. Begitu laporan ditandai **Selesai**, **Dibatalkan**, atau **Palsu**, baris laporan aktif dan file fotonya langsung dibersihkan dari database/disk; laporan selesai dipindahkan ringkasannya ke **Log laporan selesai**.
+- **Status Otomatis Saat Logout:** Petugas yang logout tidak lagi ditugaskan atau tampil di peta pengunjung, dan laporan menunggunya dialihkan ke petugas lain. Saat login lagi, posisinya kembali ke pos jaga.
+- **Antrean Terlama Lebih Dulu:** Laporan yang menunggu paling lama tampil paling atas. Laporan yang tidak diambil selama 6 jam ditutup otomatis.
 - **Kelola Perangkat Diblokir:** Melihat dan membuka blokir perangkat di area tugasnya yang tercatat akibat laporan palsu atau pembatalan berulang.
 
 ---
@@ -27,7 +29,7 @@ Aplikasi web mobile-first berbasis **Python (Flask + SQLite)** dengan arsitektur
 | Peran | URL Lokal | Fungsi |
 |---|---|---|
 | **Pengunjung (User)** | `http://127.0.0.1:5000/` | Verifikasi lokasi (GPS / simulasi), peta pawang terdekat, dan form lapor cepat |
-| **Pengunjung (User)** | `http://127.0.0.1:5000/status/<id>` | Pantau progres penanganan, jarak pawang, foto penuh, dan pembatalan laporan |
+| **Pengunjung (User)** | `http://127.0.0.1:5000/status` | Pantau progres laporan milik perangkat ini, jarak pawang, foto penuh, dan pembatalan laporan |
 | **Petugas (Pawang)** | `http://127.0.0.1:5000/petugas/login` | Halaman login petugas (juga dapat diakses lewat `/petugas`) |
 | **Petugas (Pawang)** | `http://127.0.0.1:5000/petugas/dashboard` | Kelola status diri, tangani laporan aktif, lihat log selesai, dan kelola blokir IP |
 
@@ -64,7 +66,7 @@ UAS/
 │   └── laporan.py             # Class Laporan (enkapsulasi status & transisi sah)
 ├── services/                  # Logika bisnis, database, bahasa, & keamanan
 │   ├── __init__.py
-│   ├── database.py            # Koneksi SQLite, skema 5 tabel, & seed petugas demo
+│   ├── database.py            # Koneksi SQLite, skema 6 tabel, & seed petugas demo
 │   ├── i18n.py                # Kamus bahasa Indonesia & English (ID / EN)
 │   ├── keamanan.py            # Geofencing, CSRF, Honeypot, Rate Limit, Validasi Foto
 │   ├── sistem_pawang.py       # Pencarian pawang terdekat, alur tugas, & log selesai
@@ -78,9 +80,12 @@ UAS/
 │   └── dashboard_pawang.html  # Dashboard kerja petugas lapangan
 ├── static/
 │   ├── favicon.svg            # Icon tab browser monokrom
+│   ├── js/
+│   │   ├── custom-select.js   # Dropdown kustom untuk halaman pengunjung & petugas
+│   │   └── map-gojek.js       # Peta, rute jalan kaki, & ikon pelapor/pawang
 │   └── css/
 │       └── style.css          # Tema Monochrome Mobile-First Light/Dark (Figtree & JetBrains Mono)
-├── tests/                     # Test pytest (keamanan, kepemilikan laporan, mode produksi)
+├── tests/                     # Test pytest (keamanan, alur laporan, halaman, mode produksi)
 └── instance/                  # Dibuat otomatis, diabaikan Git: database.db, uploads/, secret_key
 ```
 
@@ -99,12 +104,12 @@ UAS/
 
 - **Geofencing Server-Side (Haversine):** Backend menolak laporan jika koordinat berada di luar radius Pura Uluwatu (`1500 m`), Sangeh Monkey Forest (`1000 m`), atau Undiksha Denpasar (`1000 m`).
 - **Identitas Per Perangkat, Bukan Per IP:** Setiap browser mendapat ID perangkat acak di cookie session bertanda tangan (30 hari). Banyak pengunjung di tempat wisata berbagi satu IP (wifi publik, CGNAT operator seluler), jadi batas laporan, blokir, dan kepemilikan laporan diikat ke perangkat.
-- **Privasi Status & Foto:** `/status/<id>`, `/api/status/<id>`, dan pembatalan hanya bisa dilakukan perangkat yang membuat laporan. Foto situasi disimpan di luar folder `static` dan hanya dilayani lewat `/foto/<nama>` untuk pelapor pemiliknya atau petugas di area laporan.
+- **Privasi Status & Foto:** `/status`, `/api/status`, dan pembatalan hanya menampilkan laporan milik perangkat itu sendiri; akses lewat ID di URL ditolak. Foto situasi disimpan di luar folder `static` dan hanya dilayani lewat `/foto/<nama>` untuk pelapor pemiliknya atau petugas di area laporan.
 - **Anti-Spam & Batas Pembatalan:** Maksimal 1 laporan aktif per perangkat (dan 5 per IP sebagai rem kasar) + cooldown 2 menit setelah laporan selesai. Pembatalan berulang **3–4x dalam 60 menit** memunculkan peringatan, dan pembatalan **ke-5 dalam 60 menit** otomatis memblokir perangkat selama 1 jam. Laporan palsu yang ditandai petugas memblokir perangkat selama 24 jam; jaringan (IP) baru ikut diblokir jika **3 perangkat** atau lebih darinya diblokir dalam 24 jam.
 - **Retensi Data:** IP dan ID perangkat pada log laporan selesai dihapus setelah 24 jam; riwayat pembatalan dan percobaan login lama ikut dibersihkan.
 - **Proteksi Login Petugas:** Penguncian sementara 10 menit setelah 5 kali percobaan login gagal, tercatat di database (tetap berlaku setelah restart), dengan password di-hash menggunakan `werkzeug.security`.
 - **Konfigurasi Aman:** Mode debug mati secara default, server lokal hanya mendengarkan `127.0.0.1`, dan mode produksi menolak berjalan tanpa `FLASK_SECRET_KEY`. Leaflet dimuat dengan *Subresource Integrity*.
-- **Proteksi Web Standar:** Token CSRF pada seluruh form `POST`, honeypot anti-bot tanpa CAPTCHA, auto-escaping Jinja2 (anti-XSS), SQLite parameterized query `?` (anti-SQL Injection), serta validasi ekstensi, ukuran (maks 10 MB), dan *magic bytes* (JPEG/PNG/WebP) pada file foto.
+- **Proteksi Web Standar:** Token CSRF pada seluruh form `POST`, honeypot anti-bot tanpa CAPTCHA, auto-escaping Jinja2 (anti-XSS), SQLite parameterized query `?` (anti-SQL Injection), serta validasi ekstensi, ukuran (maks 15 MB), dan *magic bytes* (JPEG/PNG/WebP) pada file foto.
 
 ---
 
@@ -150,7 +155,7 @@ Mode produksi aktif otomatis di Render, atau dengan `SIPAWANG_ENV=production` di
 | Variabel | Wajib | Keterangan |
 |---|---|---|
 | `FLASK_SECRET_KEY` | Ya | Kunci session acak dan panjang. Aplikasi menolak berjalan tanpanya. |
-| `PAWANG_PASSWORD_AWAL` | Untuk akun awal | Password 4 akun pawang awal (min. 10 karakter). Tanpa ini tidak ada akun petugas yang dibuat. |
+| `PAWANG_PASSWORD_AWAL` | Untuk akun awal | Password 5 akun pawang awal (min. 10 karakter). Tanpa ini tidak ada akun petugas yang dibuat. |
 | `DATA_DIR` | Disarankan | Folder disk permanen untuk database & foto. |
 
 Paket **free** Render tidak punya disk permanen, sehingga database dan foto hilang setiap redeploy atau restart. Untuk data permanen, gunakan paket dengan *persistent disk* dan arahkan `DATA_DIR` ke sana (contoh ada di `render.yaml`).

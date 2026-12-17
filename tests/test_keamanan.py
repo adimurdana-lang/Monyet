@@ -495,10 +495,14 @@ def test_log_selesai_hanya_petugas_get_dan_blokir_url_status_id(app):
     pawang = login_pawang(app, "made_uluwatu", ip="10.9.9.21")
     pawang.post(f"/petugas/aksi/{id_lap}", data={"csrf_token": csrf(pawang), "aksi": "selesai"})
 
-    # User/pelapor tidak boleh bisa membaca log selesai lewat /status atau /api/status
+    # User/pelapor tidak boleh bisa membaca log selesai lewat /status atau /api/status:
+    # hanya layar penutup tanpa rincian, lalu kembali kosong
     st_page = pelapor.get("/status")
     assert st_page.status_code == 200
-    assert "Belum ada laporan" in st_page.get_data(as_text=True)
+    html_tutup = st_page.get_data(as_text=True)
+    for rincian in ("Hitam", "I Made Surya", f"#{id_lap}"):
+        assert rincian not in html_tutup
+    assert "Belum ada laporan" in pelapor.get("/status").get_data(as_text=True)
 
     # Set ulang penanda sesi pelapor untuk memastikan /api/status setelah selesai hanya kembalikan cleared
     r_api = pelapor.post("/api/status", headers={"X-CSRF-Token": csrf(pelapor)})

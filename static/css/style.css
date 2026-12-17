@@ -231,17 +231,6 @@ dd {
     min-width: 0;
 }
 
-.brand-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--on-accent);
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-}
-
 .brand-logo {
     width: 36px;
     height: 36px;
@@ -503,26 +492,6 @@ dd {
     min-width: 0;
 }
 
-.badge-area {
-    display: inline-flex;
-    align-items: center;
-    padding: 6px 13px;
-    border-radius: 999px;
-    background: var(--canvas);
-    border: 1px solid var(--border-strong);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-.badge-area.is-outside {
-    background: var(--err-bg);
-    border-color: rgba(220, 38, 38, 0.3);
-    color: var(--err);
-}
-
 .hero-strip h1 {
     font-size: clamp(22px, 2.8vw, 30px);
     line-height: 1.2;
@@ -739,10 +708,6 @@ dd {
     gap: 6px;
 }
 
-.field-group.sub-field {
-    margin-top: 2px;
-}
-
 .field-label,
 .mini-label {
     display: inline-flex;
@@ -854,26 +819,10 @@ dd {
     -webkit-text-fill-color: var(--ink);
 }
 
-.select-swatch-wrap {
-    position: relative;
-    display: flex;
-    align-items: center;
-}
-
-.select-swatch-wrap > .color-dot {
-    position: absolute;
-    left: 14px;
-    pointer-events: none;
-}
-
 .cselect .color-dot {
     position: static;
     left: auto;
     pointer-events: auto;
-}
-
-.form-select.has-swatch {
-    padding-left: 38px;
 }
 
 .color-dot {
@@ -1691,10 +1640,6 @@ dd {
     background: #94a3b8;
 }
 
-.map-dot.is-enter {
-    animation: dot-in 380ms var(--ease) 1 both;
-}
-
 @keyframes dot-in {
     from {
         opacity: 0;
@@ -1920,11 +1865,6 @@ dd {
     }
 }
 
-.pawang-row.is-flush {
-    padding: 4px 0 8px;
-    border-top: 0;
-}
-
 .pawang-id {
     display: flex;
     align-items: flex-start;
@@ -1995,10 +1935,6 @@ dd {
     line-height: 1.25;
 }
 
-.pawang-row.is-picked .pawang-eta {
-    color: var(--accent-ink);
-}
-
 .pawang-dist {
     display: block;
     margin-top: 2px;
@@ -2026,88 +1962,6 @@ dd {
 .photo-hint-inline strong {
     color: var(--ink);
     font-weight: 600;
-}
-
-.camera-card {
-    position: relative;
-    display: block;
-    padding: 16px;
-    border-radius: 14px;
-    border: 1.5px dashed var(--border-strong);
-    background: var(--canvas);
-    cursor: pointer;
-    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
-}
-
-.camera-card:hover {
-    background: var(--soft);
-    border-color: var(--accent);
-}
-
-.camera-card input[type="file"] {
-    position: absolute;
-    opacity: 0;
-    width: 1px;
-    height: 1px;
-}
-
-.camera-empty {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-}
-
-.camera-icon-circle {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-}
-
-.camera-empty strong {
-    display: block;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink);
-}
-
-.camera-empty span {
-    font-size: 12px;
-    color: var(--muted);
-}
-
-.camera-preview {
-    display: grid;
-    gap: 12px;
-    justify-items: center;
-}
-
-.camera-preview img {
-    max-width: 100%;
-    max-height: 200px;
-    border-radius: 12px;
-    display: block;
-}
-
-.btn-remove-photo {
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--canvas);
-    color: var(--err);
-    font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.btn-remove-photo:hover {
-    background: var(--err-bg);
 }
 
 /* ==========================================
@@ -2623,17 +2477,6 @@ dd {
 
 .login-brand {
     text-align: center;
-}
-
-.login-logo-mark {
-    width: 52px;
-    height: 52px;
-    margin: 0 auto 14px;
-    border-radius: 16px;
-    background: var(--accent);
-    color: var(--on-accent);
-    display: grid;
-    place-items: center;
 }
 
 .login-logo-img {

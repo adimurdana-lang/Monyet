@@ -10,7 +10,7 @@ services:
         generateValue: true
       - key: PYTHON_VERSION
         value: 3.12.7
-      # Password 4 akun pawang awal (min. 10 karakter). Isi sendiri di dashboard Render;
+      # Password 5 akun pawang awal (min. 10 karakter). Isi sendiri di dashboard Render;
       # tanpa ini tidak ada akun petugas yang dibuat di server.
       - key: PAWANG_PASSWORD_AWAL
         sync: false

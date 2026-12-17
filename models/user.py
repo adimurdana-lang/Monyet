@@ -84,6 +84,7 @@ class Pawang(User):
 
     STATUS_TERSEDIA = "tersedia"
     STATUS_SIBUK = "sibuk"
+    STATUS_OFFLINE = "offline"  # Sudah logout: tidak ditugaskan & tidak tampil ke pengunjung
 
     def __init__(
         self,
@@ -136,8 +137,8 @@ class Pawang(User):
         return self._status == self.STATUS_TERSEDIA
 
     def ubah_status(self, status_baru: str) -> None:
-        if status_baru not in (self.STATUS_TERSEDIA, self.STATUS_SIBUK):
-            raise ValueError("Status pawang harus 'tersedia' atau 'sibuk'.")
+        if status_baru not in (self.STATUS_TERSEDIA, self.STATUS_SIBUK, self.STATUS_OFFLINE):
+            raise ValueError("Status pawang harus 'tersedia', 'sibuk', atau 'offline'.")
         self._status = status_baru
 
     def get_peran(self) -> str:

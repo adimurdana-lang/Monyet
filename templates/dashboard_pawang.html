@@ -84,7 +84,7 @@
                 </button>
 
                 <div class="location-select-wrap">
-                    <select id="select-lokasi-pawang" class="form-select" aria-label="{{ t.loc_group_aria }}">
+                    <select id="select-lokasi-pawang" class="form-select" data-selalu-kirim aria-label="{{ t.loc_group_aria }}">
                         <option value="">{{ t.ph_select_loc }}</option>
                         <optgroup label="{{ t.loc_group_duty_post }}">
                             <option
@@ -326,7 +326,13 @@
                             {% endif %}
 
                             {% set kunci_laporan_lain = sedang_bertugas and item.status == 'menunggu' %}
-                            <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
+                            {% set done_desc = t.done_modal_desc_fmt.replace('{id}', item.id|string) %}
+                            <form
+                                action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
+                                method="POST"
+                                class="inline-form"
+                                onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.done_modal_title|tojson }}, desc: {{ done_desc|tojson }}, confirmLabel: {{ t.done_modal_yes|tojson }} });'
+                            >
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="aksi" value="selesai">
                                 <button
@@ -343,7 +349,7 @@
                                 action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
                                 method="POST"
                                 class="inline-form"
-                                onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });"
+                                onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });'
                             >
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="aksi" value="palsu">
@@ -442,7 +448,7 @@
                     <div class="block-card">
                         <div>
                             <strong class="mono-tag-dark">{% if b.perangkat_id %}{{ t.device_prefix }} {{ b.perangkat_id[:8] }}{% else %}{{ t.network_prefix }} {{ b.ip_address }}{% endif %}</strong>
-                            <span class="block-meta">{{ b.alasan }}</span>
+                            <span class="block-meta">{{ teks_pesan(b.alasan) }}</span>
                             <span class="block-meta">{{ t.until_prefix }} {{ b.blocked_until.replace('T', ' ') }}</span>
                         </div>
                         <form action="{{ url_for('hapus_blokir_pawang', blokir_id=b.id) }}" method="POST">
@@ -508,6 +514,7 @@
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
+<script src="{{ url_for('static', filename='js/custom-select.js', v=asset_v) }}"></script>
 <script>
     const LANG_DASH = {{ lang|tojson }};
     const TXT = {
@@ -779,159 +786,7 @@
         let lastSentLng = null;
         let lastSentMs = 0;
         let watchId = null;
-        let customSelectRef = null;
         window._modeSimulasiPawang = false;
-
-        function refreshCustomSelectPawang() {
-            if (!customSelectRef || !selectLokasi) return;
-            const { wrap, valueEl, menu } = customSelectRef;
-            const selectedOpt = selectLokasi.options[selectLokasi.selectedIndex];
-            const hasVal = Boolean(selectLokasi.value);
-            wrap.classList.toggle("is-placeholder", !hasVal);
-            valueEl.textContent = selectedOpt ? selectedOpt.textContent : "";
-            menu.querySelectorAll(".cselect-option").forEach((btn) => {
-                const isSel = btn.dataset.value === selectLokasi.value;
-                btn.classList.toggle("is-selected", isSel);
-                btn.setAttribute("aria-selected", String(isSel));
-            });
-        }
-
-        function initCustomSelectPawang() {
-            if (!selectLokasi) return;
-            const wrap = document.createElement("div");
-            wrap.className = "cselect";
-            selectLokasi.parentNode.insertBefore(wrap, selectLokasi);
-            wrap.appendChild(selectLokasi);
-            selectLokasi.classList.add("cselect-native");
-            selectLokasi.setAttribute("tabindex", "-1");
-            selectLokasi.setAttribute("aria-hidden", "true");
-
-            const trigger = document.createElement("button");
-            trigger.type = "button";
-            trigger.className = "cselect-trigger";
-            trigger.setAttribute("aria-haspopup", "listbox");
-            trigger.setAttribute("aria-expanded", "false");
-            if (selectLokasi.getAttribute("aria-label")) {
-                trigger.setAttribute("aria-label", selectLokasi.getAttribute("aria-label"));
-            }
-
-            const triggerMain = document.createElement("span");
-            triggerMain.className = "cselect-trigger-main";
-            const valueEl = document.createElement("span");
-            valueEl.className = "cselect-value";
-            triggerMain.appendChild(valueEl);
-
-            const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            chev.setAttribute("viewBox", "0 0 24 24");
-            chev.setAttribute("fill", "none");
-            chev.setAttribute("stroke", "currentColor");
-            chev.setAttribute("stroke-width", "2");
-            chev.setAttribute("stroke-linecap", "round");
-            chev.setAttribute("stroke-linejoin", "round");
-            chev.setAttribute("aria-hidden", "true");
-            chev.classList.add("cselect-chevron");
-            const chevPoly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-            chevPoly.setAttribute("points", "6 9 12 15 18 9");
-            chev.appendChild(chevPoly);
-
-            trigger.appendChild(triggerMain);
-            trigger.appendChild(chev);
-
-            const menu = document.createElement("div");
-            menu.className = "cselect-menu";
-            menu.setAttribute("role", "listbox");
-            menu.setAttribute("aria-hidden", "true");
-
-            const closeMenu = () => {
-                wrap.classList.remove("is-open", "open-up");
-                trigger.setAttribute("aria-expanded", "false");
-                menu.setAttribute("aria-hidden", "true");
-            };
-
-            const appendOpt = (opt) => {
-                if (!opt.value) return;
-                const btn = document.createElement("button");
-                btn.type = "button";
-                btn.className = "cselect-option";
-                btn.setAttribute("role", "option");
-                btn.dataset.value = opt.value;
-                btn.setAttribute("aria-selected", String(opt.value === selectLokasi.value));
-
-                const lblWrap = document.createElement("span");
-                lblWrap.className = "cselect-option-label";
-                const txt = document.createElement("span");
-                txt.textContent = opt.textContent;
-                lblWrap.appendChild(txt);
-
-                const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                check.setAttribute("viewBox", "0 0 24 24");
-                check.setAttribute("fill", "none");
-                check.setAttribute("stroke", "currentColor");
-                check.setAttribute("stroke-width", "2.4");
-                check.setAttribute("stroke-linecap", "round");
-                check.setAttribute("stroke-linejoin", "round");
-                check.setAttribute("aria-hidden", "true");
-                check.classList.add("cselect-check");
-                const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-                poly.setAttribute("points", "20 6 9 17 4 12");
-                check.appendChild(poly);
-
-                btn.appendChild(lblWrap);
-                btn.appendChild(check);
-                btn.addEventListener("click", () => {
-                    selectLokasi.value = opt.value;
-                    refreshCustomSelectPawang();
-                    closeMenu();
-                    trigger.focus();
-                    selectLokasi.dispatchEvent(new Event("change", { bubbles: true }));
-                });
-                menu.appendChild(btn);
-            };
-
-            Array.from(selectLokasi.children).forEach((child) => {
-                if (child.tagName === "OPTGROUP") {
-                    const grp = document.createElement("div");
-                    grp.className = "cselect-group-label";
-                    grp.textContent = child.label;
-                    menu.appendChild(grp);
-                    Array.from(child.children).forEach((opt) => {
-                        if (opt.tagName === "OPTION") appendOpt(opt);
-                    });
-                } else if (child.tagName === "OPTION") {
-                    appendOpt(child);
-                }
-            });
-
-            wrap.appendChild(trigger);
-            wrap.appendChild(menu);
-            customSelectRef = { wrap, trigger, valueEl, menu };
-            refreshCustomSelectPawang();
-
-            trigger.addEventListener("click", (e) => {
-                e.stopPropagation();
-                if (wrap.classList.contains("is-open")) {
-                    closeMenu();
-                    return;
-                }
-                const rect = trigger.getBoundingClientRect();
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const spaceAbove = rect.top;
-                wrap.classList.toggle("open-up", spaceBelow < 240 && spaceAbove > spaceBelow);
-                wrap.classList.add("is-open");
-                trigger.setAttribute("aria-expanded", "true");
-                menu.setAttribute("aria-hidden", "false");
-            });
-
-            document.addEventListener("click", (e) => {
-                if (!wrap.contains(e.target)) closeMenu();
-            });
-            document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape" && wrap.classList.contains("is-open")) {
-                    closeMenu();
-                    trigger.focus();
-                }
-            });
-        }
 
         function jarakMeter(lat1, lng1, lat2, lng2) {
             const R = 6371000;
@@ -1068,7 +923,7 @@
 
         window._terapkanSimulasiPawang = terapkanSimulasiPawang;
 
-        initCustomSelectPawang();
+        initCustomSelects();
 
         if (selectLokasi) {
             selectLokasi.addEventListener("change", () => {
@@ -1092,7 +947,7 @@
                 } catch (err) {}
                 if (selectLokasi) {
                     selectLokasi.value = "";
-                    refreshCustomSelectPawang();
+                    refreshCustomSelect(selectLokasi);
                 }
                 mulaiWatch();
             });
@@ -1113,7 +968,7 @@
                 const ada = Array.from(selectLokasi.options).some((o) => o.value === simTersimpan.key);
                 if (ada) {
                     selectLokasi.value = simTersimpan.key;
-                    refreshCustomSelectPawang();
+                    refreshCustomSelect(selectLokasi);
                 }
             }
             setTimeout(() => {
@@ -1333,7 +1188,7 @@
                     icon: dotIcon(isSel ? "is-user" : "is-pawang"),
                     zIndexOffset: isSel ? 450 : 250
                 })
-                    .bindTooltip(`${item.nama_pelapor} · ${item.jarak_meter} m`, {
+                    .bindTooltip(window.SiPawangMap.textLabel(`${item.nama_pelapor} · ${item.jarak_meter} m`), {
                         permanent: isSel,
                         direction: "bottom",
                         offset: [0, 14],

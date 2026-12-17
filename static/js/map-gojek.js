@@ -234,6 +234,13 @@
         requestAnimationFrame(step);
     }
 
+    // Leaflet membaca string tooltip sebagai HTML, jadi teks dari pengguna dibungkus elemen.
+    function textLabel(text) {
+        const el = document.createElement("span");
+        el.textContent = text;
+        return el;
+    }
+
     function createUserPinIcon(isInvalid) {
         const cls = isInvalid ? "gojek-pin-user is-err" : "gojek-pin-user";
         return L.divIcon({
@@ -420,6 +427,7 @@
         createBaseTileLayer,
         fetchWalkingRoute,
         animateStrokeIn,
+        textLabel,
         createUserPinIcon,
         createHandlerPinIcon,
         updateHandlerHeading,

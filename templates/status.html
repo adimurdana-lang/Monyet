@@ -275,7 +275,7 @@
                     <form
                         action="{{ url_for('batal_laporan') }}"
                         method="POST"
-                        onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });"
+                        onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });'
                     >
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="btn-danger-pill">{{ t.btn_cancel_report }}</button>
@@ -290,6 +290,22 @@
             {% endif %}
         </section>
     </div>
+    {% elif baru_selesai %}
+    <div class="segment-bar order-stepper" aria-label="Progres laporan">
+        <span class="seg-item is-done"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_1 }}</span>
+        <span class="seg-item is-done"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_2 }}</span>
+        <span class="seg-item is-active"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_3 }}</span>
+    </div>
+    <section class="panel-card empty-status-card">
+        <div class="empty-status-icon" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+            </svg>
+        </div>
+        <h1>{{ t.closed_title }}</h1>
+        <p>{{ t.closed_desc }}</p>
+        <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_back_home }}</a>
+    </section>
     {% else %}
     <section class="panel-card empty-status-card">
         <div class="empty-status-icon" aria-hidden="true">
@@ -512,7 +528,7 @@
                 ? window.SiPawangMap.bearingDeg(pawangLat, pawangLng, userLat, userLng)
                 : 0;
             const pawangMarker = L.marker([pawangLat, pawangLng], { icon: dotIcon("is-nearest", initBearing), zIndexOffset: 400 })
-                .bindTooltip(namaSingkat, {
+                .bindTooltip(window.SiPawangMap.textLabel(namaSingkat), {
                     permanent: true,
                     direction: "top",
                     offset: [0, -16],
@@ -815,7 +831,9 @@
         }
     });
 
-    // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user
+    {% if not laporan.lokasi_manual %}
+    // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user.
+    // Titik simulasi/pin manual tidak ditimpa GPS asli.
     (function initPelaporLiveGps() {
         if (!navigator.geolocation) return;
         const csrfTok = {{ csrf_token|tojson }};
@@ -845,9 +863,6 @@
             lastLat = lat;
             lastLng = lng;
             lastMs = now;
-            if (typeof window._updateUserLive === "function") {
-                window._updateUserLive(lat, lng);
-            }
             try {
                 const resp = await fetch(urlUpdate, {
                     method: "POST",
@@ -859,6 +874,9 @@
                     body: JSON.stringify({ lat, lng, csrf_token: csrfTok })
                 });
                 if (resp.ok) {
+                    if (typeof window._updateUserLive === "function") {
+                        window._updateUserLive(lat, lng);
+                    }
                     if (liveNote) liveNote.hidden = false;
                     siarkanSyncStatus();
                 }
@@ -871,6 +889,7 @@
             { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
         );
     })();
+    {% endif %}
 </script>
 {% endif %}
 {% endif %}
