@@ -175,7 +175,35 @@
             </div>
             <span class="mono-tag" id="pawang-live-badge">{{ t.auto_tag }}</span>
         </div>
-        <div id="pawang-live-map" class="pawang-live-map"></div>
+        <div class="pawang-live-map-wrap">
+            <div id="pawang-live-map" class="pawang-live-map"></div>
+            <div class="map-fab-stack">
+                <button type="button" id="btn-pawang-recenter" class="fab-circle" aria-label="{{ t.map_recenter_aria }}" title="{{ t.map_recenter_aria }}" hidden>
+                    <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"/>
+                        <polyline points="9 21 3 21 3 15"/>
+                        <line x1="21" y1="3" x2="14" y2="10"/>
+                        <line x1="3" y1="21" x2="10" y2="14"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="map-route-hud" id="pawang-route-hud" hidden>
+                <div class="hud-left">
+                    <span class="hud-mode-icon" aria-hidden="true">
+                        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                        </svg>
+                    </span>
+                    <div class="hud-copy">
+                        <strong id="pawang-hud-title">-</strong>
+                        <span id="pawang-hud-sub">-</span>
+                    </div>
+                </div>
+                <a id="pawang-hud-gmaps" href="#" target="_blank" rel="noopener noreferrer" class="hud-dir-btn">
+                    <span>{{ t.map_nav_gmaps }}</span>
+                </a>
+            </div>
+        </div>
         <div class="pawang-live-legend" id="pawang-live-legend">
             <span class="legend-pill">
                 <i class="legend-dot is-pawang" aria-hidden="true"></i>
@@ -479,7 +507,9 @@
 
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
 <script>
+    const LANG_DASH = {{ lang|tojson }};
     const TXT = {
         inc_badge_me: {{ t.inc_badge_me|tojson }},
         inc_badge_new: {{ t.inc_badge_new|tojson }},
@@ -499,7 +529,11 @@
         vib_ready: {{ t.vib_ready|tojson }},
         loc_group_duty_post: {{ t.loc_group_duty_post|tojson }},
         gps_pawang_sim_fmt: {{ t.gps_pawang_sim_fmt|tojson }},
-        gps_pawang_sim_pin: {{ t.gps_pawang_sim_pin|tojson }}
+        gps_pawang_sim_pin: {{ t.gps_pawang_sim_pin|tojson }},
+        map_route_dir_fmt: {{ t.map_route_dir_fmt|tojson }},
+        map_route_direct_fmt: {{ t.map_route_direct_fmt|tojson }},
+        map_heading_fmt: {{ t.map_heading_fmt|tojson }},
+        map_via_fmt: {{ t.map_via_fmt|tojson }}
     };
     const csrfTokenDash = {{ csrf_token|tojson }};
     const apiLokasiPawangUrl = {{ url_for('api_update_lokasi_pawang')|tojson }};
@@ -1103,24 +1137,46 @@
         const mapEl = document.getElementById("pawang-live-map");
         const liveSub = document.getElementById("pawang-live-sub");
         const liveTabs = document.getElementById("pawang-live-tabs");
+        const pawangHud = document.getElementById("pawang-route-hud");
+        const pawangHudTitle = document.getElementById("pawang-hud-title");
+        const pawangHudSub = document.getElementById("pawang-hud-sub");
+        const pawangHudGmaps = document.getElementById("pawang-hud-gmaps");
+        const btnPawangRecenter = document.getElementById("btn-pawang-recenter");
         if (!mapEl || typeof L === "undefined") return;
 
         const pmap = L.map("pawang-live-map", {
             zoomControl: false,
             attributionControl: true,
-            scrollWheelZoom: false
+            scrollWheelZoom: true
         }).setView([pawangLatAwal, pawangLngAwal], 17);
         pmap.attributionControl.setPrefix(false);
         L.control.zoom({ position: "bottomright" }).addTo(pmap);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap"
-        }).addTo(pmap);
+        if (window.SiPawangMap) {
+            window.SiPawangMap.createBaseTileLayer(pmap);
+        } else {
+            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap"
+            }).addTo(pmap);
+        }
 
         const routeLayer = L.layerGroup().addTo(pmap);
         const reporterLayer = L.layerGroup().addTo(pmap);
+        let pawangFitBounds = null;
 
-        function dotIcon(kind) {
+        if (btnPawangRecenter) {
+            btnPawangRecenter.addEventListener("click", () => {
+                if (pawangFitBounds) {
+                    pmap.flyToBounds(pawangFitBounds, { padding: [54, 54], maxZoom: 18, duration: 0.5 });
+                }
+            });
+        }
+
+        function dotIcon(kind, headingDeg) {
+            if (window.SiPawangMap) {
+                if (kind === "is-user") return window.SiPawangMap.createUserPinIcon(false);
+                return window.SiPawangMap.createHandlerPinIcon(kind, headingDeg || 0);
+            }
             return L.divIcon({
                 className: "map-dot-wrap",
                 html: `<span class="map-dot ${kind}"></span>`,
@@ -1130,13 +1186,13 @@
         }
 
         const pawangMarker = L.marker([pawangLatAwal, pawangLngAwal], {
-            icon: dotIcon("is-nearest"),
+            icon: dotIcon("is-nearest", 0),
             zIndexOffset: 500
         })
             .bindTooltip(TXT.live_map_you, {
                 permanent: true,
                 direction: "top",
-                offset: [0, -14],
+                offset: [0, -16],
                 className: "map-label is-nearest"
             })
             .addTo(pmap);
@@ -1147,36 +1203,78 @@
         let firstFitDone = false;
         let lastRouteKey = "";
 
+        function updatePawangHud(fromLat, fromLng, toLat, toLng, distM, roadName, isReal) {
+            if (!pawangHud) return;
+            const etaMin = Math.max(1, Math.ceil((distM * (isReal ? 1.0 : 1.25)) / (1.35 * 60)));
+            const fmt = isReal ? TXT.map_route_dir_fmt : TXT.map_route_direct_fmt;
+            if (pawangHudTitle) {
+                pawangHudTitle.textContent = fmt.replace("{d}", Math.round(distM)).replace("{m}", etaMin);
+            }
+            if (pawangHudSub) {
+                if (roadName) {
+                    pawangHudSub.textContent = TXT.map_via_fmt.replace("{road}", roadName);
+                } else if (window.SiPawangMap) {
+                    const brg = window.SiPawangMap.bearingDeg(fromLat, fromLng, toLat, toLng);
+                    const dir = window.SiPawangMap.compassLabel(brg, LANG_DASH);
+                    pawangHudSub.textContent = TXT.map_heading_fmt.replace("{dir}", dir);
+                }
+            }
+            if (pawangHudGmaps && window.SiPawangMap) {
+                pawangHudGmaps.href = window.SiPawangMap.googleMapsDirUrl(fromLat, fromLng, toLat, toLng);
+            }
+            pawangHud.hidden = false;
+        }
+
         async function gambarRuteKePelapor(fromLat, fromLng, toLat, toLng) {
             const key = `${fromLat.toFixed(4)},${fromLng.toFixed(4)}->${toLat.toFixed(4)},${toLng.toFixed(4)}`;
             if (key === lastRouteKey) return;
             lastRouteKey = key;
 
-            const fallback = [[fromLat, fromLng], [toLat, toLng]];
-            routeLayer.clearLayers();
-            L.polyline(fallback, {
-                color: "#2563eb",
-                weight: 4,
-                opacity: 0.85,
-                dashArray: "6 8",
-                lineCap: "round"
-            }).addTo(routeLayer);
+            const distDirect = window.SiPawangMap
+                ? window.SiPawangMap.distanceMeters(fromLat, fromLng, toLat, toLng)
+                : jarakMeter(fromLat, fromLng, toLat, toLng);
+            const brgDirect = window.SiPawangMap
+                ? window.SiPawangMap.bearingDeg(fromLat, fromLng, toLat, toLng)
+                : 0;
+            if (window.SiPawangMap) {
+                window.SiPawangMap.updateHandlerHeading(pawangMarker, brgDirect);
+            }
 
-            try {
-                const ctrl = new AbortController();
-                const tid = setTimeout(() => ctrl.abort(), 3000);
-                const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
-                const r = await fetch(url, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (!r.ok) return;
-                const j = await r.json();
-                const coords = j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates;
-                if (!Array.isArray(coords) || coords.length < 2) return;
-                routeLayer.clearLayers();
-                const latlngs = coords.map(([lng, lat]) => [lat, lng]);
-                L.polyline(latlngs, { color: "#ffffff", weight: 8, opacity: 0.9, lineCap: "round" }).addTo(routeLayer);
-                L.polyline(latlngs, { color: "#2563eb", weight: 4.5, opacity: 0.95, lineCap: "round" }).addTo(routeLayer);
-            } catch (err) {}
+            const fallbackCoords = window.SiPawangMap
+                ? window.SiPawangMap.smoothArc(fromLat, fromLng, toLat, toLng)
+                : [[fromLat, fromLng], [toLat, toLng]];
+            routeLayer.clearLayers();
+            if (window.SiPawangMap) {
+                window.SiPawangMap.drawGojekRoute(routeLayer, fallbackCoords, {
+                    color: "#0f766e",
+                    flowColor: "#99f6e4",
+                    animated: true,
+                    drawIn: true
+                });
+            }
+            updatePawangHud(fromLat, fromLng, toLat, toLng, distDirect, "", false);
+
+            if (!window.SiPawangMap) return;
+            const res = await window.SiPawangMap.fetchWalkingRoute(fromLat, fromLng, toLat, toLng, distDirect);
+            if (!res || !res.isRealRoute || key !== lastRouteKey) return;
+
+            routeLayer.clearLayers();
+            window.SiPawangMap.drawGojekRoute(routeLayer, res.coords, {
+                color: "#0f766e",
+                flowColor: "#99f6e4",
+                animated: true,
+                connectors: res.connectors
+            });
+            if (res.coords.length >= 2) {
+                const brg = window.SiPawangMap.bearingDeg(
+                    res.coords[0][0],
+                    res.coords[0][1],
+                    res.coords[1][0],
+                    res.coords[1][1]
+                );
+                window.SiPawangMap.updateHandlerHeading(pawangMarker, brg);
+            }
+            updatePawangHud(fromLat, fromLng, toLat, toLng, res.distance, res.roadName, true);
         }
 
         function renderLiveData(data) {
@@ -1193,6 +1291,8 @@
             if (list.length === 0) {
                 routeLayer.clearLayers();
                 lastRouteKey = "";
+                if (pawangHud) pawangHud.hidden = true;
+                if (btnPawangRecenter) btnPawangRecenter.hidden = true;
                 if (liveSub) liveSub.textContent = TXT.live_map_waiting;
                 if (liveTabs) liveTabs.hidden = true;
                 if (legendPelaporPill) legendPelaporPill.hidden = true;
@@ -1251,7 +1351,9 @@
                     }
                     const gLink = card.querySelector("[data-gmaps-link]");
                     if (gLink) {
-                        gLink.href = `https://www.google.com/maps?q=${item.lat},${item.lng}`;
+                        gLink.href = window.SiPawangMap && Number.isFinite(pLat) && Number.isFinite(pLng)
+                            ? window.SiPawangMap.googleMapsDirUrl(pLat, pLng, item.lat, item.lng)
+                            : `https://www.google.com/maps?q=${item.lat},${item.lng}`;
                     }
                 }
             });
@@ -1269,9 +1371,11 @@
 
             if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
                 gambarRuteKePelapor(pLat, pLng, target.lat, target.lng);
+                const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
+                pawangFitBounds = b;
+                if (btnPawangRecenter) btnPawangRecenter.hidden = false;
                 if (!firstFitDone) {
                     pmap.invalidateSize();
-                    const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
                     pmap.fitBounds(b, { padding: [54, 54], maxZoom: 18 });
                     firstFitDone = true;
                 }

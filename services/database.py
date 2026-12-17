@@ -120,10 +120,24 @@ class Database:
                     perangkat_id TEXT,
                     id_pawang INTEGER,
                     jarak_pawang REAL,
+                    reassigned_from TEXT DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'menunggu',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     FOREIGN KEY (id_pawang) REFERENCES pawang(id)
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS pesan_cepat (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    laporan_id INTEGER NOT NULL,
+                    pengirim TEXT NOT NULL,
+                    nama_pengirim TEXT NOT NULL DEFAULT '',
+                    isi TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (laporan_id) REFERENCES laporan(id) ON DELETE CASCADE
                 );
                 """
             )
@@ -190,6 +204,7 @@ class Database:
                 ("perangkat_id", "TEXT"),
                 ("nama_pelapor", "TEXT NOT NULL DEFAULT 'Pengunjung'"),
                 ("pelapor_gps_updated_at", "TEXT"),
+                ("reassigned_from", "TEXT DEFAULT ''"),
             ],
             "log_selesai": [
                 ("perangkat_id", "TEXT"),
@@ -222,6 +237,7 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_riwayat_batal_perangkat ON riwayat_batal(perangkat_id, created_at);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_ip ON gagal_login(ip_address, created_at);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_user ON gagal_login(username, created_at);",
+            "CREATE INDEX IF NOT EXISTS idx_pesan_laporan ON pesan_cepat(laporan_id, id ASC);",
         )
         with self.get_koneksi() as conn:
             for sql in indeks:

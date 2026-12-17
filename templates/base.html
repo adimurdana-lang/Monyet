@@ -87,6 +87,7 @@
                 try {
                     localStorage.setItem("sipawang_theme", next);
                 } catch (err) {}
+                window.dispatchEvent(new CustomEvent("sipawang:themechange", { detail: { theme: next } }));
             };
 
             const lightbox = document.getElementById("photo-lightbox");

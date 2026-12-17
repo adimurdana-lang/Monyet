@@ -60,7 +60,7 @@ CSP_POLICY = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "
-    "connect-src 'self' https://routing.openstreetmap.de; "
+    "connect-src 'self' https://routing.openstreetmap.de https://router.project-osrm.org; "
     "frame-ancestors 'none'; "
     "base-uri 'self'; "
     "form-action 'self'; "
@@ -69,11 +69,15 @@ CSP_POLICY = (
 
 
 def _hitung_versi_aset() -> str:
-    css_path = BASE_DIR / "static" / "css" / "style.css"
-    try:
-        return hashlib.sha256(css_path.read_bytes()).hexdigest()[:10]
-    except OSError:
-        return "1"
+    h = hashlib.sha256()
+    for rel in (("static", "css", "style.css"), ("static", "js", "map-gojek.js")):
+        p = BASE_DIR.joinpath(*rel)
+        try:
+            h.update(p.read_bytes())
+        except OSError:
+            pass
+    digest = h.hexdigest()[:10]
+    return digest or "1"
 
 
 VERSI_ASET = _hitung_versi_aset()
