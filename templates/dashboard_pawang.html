@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn, nomor_angkat %}
 {% block title %}{{ t.dash_title }} {{ pawang.nama }}: SiPawang Bali{% endblock %}
 
 {% block head_extra %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 {% endblock %}
+
+{% block lebar_pesan %}is-wide{% endblock %}
 
 {% block topbar %}
 <header class="site-header">
@@ -43,7 +45,7 @@
                 <span class="bar-pill-mini">{{ pawang.area_tugas|title }}</span>
             </div>
 
-            <div class="segment-bar duty-segment">
+            <div class="segment-bar">
                 <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="status" value="tersedia">
@@ -74,6 +76,15 @@
                     <button type="button" id="btn-test-vib" class="btn-gps-mini">{{ t.btn_test_vib }}</button>
                 </div>
             </div>
+
+            <div class="notif-baris" id="notif-baris">
+                <div class="notif-isi">
+                    <strong>{{ t.notif_title }}</strong>
+                    <p id="notif-ket" aria-live="polite"></p>
+                </div>
+                <button type="button" id="btn-notif" class="btn-gps-mini" hidden></button>
+            </div>
+            <button type="button" id="btn-pasang" class="btn-outline-pill tombol-pasang" hidden>{{ t.btn_install }}</button>
 
             <div class="location-controls pawang-loc-controls">
                 <button type="button" id="btn-pawang-gps" class="btn-gps-primary">
@@ -229,7 +240,8 @@
                 {% for item in daftar_laporan %}
                     <article class="call-card" data-lap-id="{{ item.id }}" data-lap-lat="{{ item.lat }}" data-lap-lng="{{ item.lng }}">
                         <div class="call-top">
-                            <div>
+                            {{ nomor_angkat(item) }}
+                            <div class="call-judul">
                                 <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
                                 <h3>{{ opt_label(item.jenis_barang) }}</h3>
                             </div>
@@ -238,6 +250,7 @@
 
                         <div class="call-pills">
                             <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
+                            <span class="mini-pill">{{ t.number_screen_fmt.replace('{warna}', opt_label(item.warna_angkat)|lower).replace('{n}', item.nomor_angkat|string) }}</span>
                             <span class="mini-pill">{{ t.dl_reporter }}: {{ item.nama_pelapor or 'Pengunjung' }}</span>
                             {% if item.status == 'menunggu' %}
                                 {% if item.id_pawang == pawang.id %}
@@ -475,9 +488,12 @@
             <span class="dist-black-pill" id="incoming-dist">0 m</span>
         </div>
 
-        <div>
-            <h2 id="incoming-title" class="modal-title">{{ t.inc_badge_new }}</h2>
-            <p id="incoming-sub" class="modal-desc"></p>
+        <div class="incoming-nomor">
+            <span id="incoming-nomor" class="nomor-angkat"></span>
+            <div>
+                <h2 id="incoming-title" class="modal-title">{{ t.inc_badge_new }}</h2>
+                <p id="incoming-sub" class="modal-desc"></p>
+            </div>
         </div>
 
         <dl class="modal-summary">
@@ -512,6 +528,21 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+    window.NOTIF_PAWANG = {
+        kunci: {{ kunci_notif|tojson }},
+        url: {{ url_for('api_notifikasi_pawang')|tojson }},
+        csrf: {{ csrf_token|tojson }},
+        teks: {
+            btn_nyalakan: {{ t.notif_on|tojson }},
+            btn_matikan: {{ t.notif_off|tojson }},
+            {% for k in ('mati', 'nyala', 'ditolak', 'iphone', 'tidak_didukung', 'gagal') %}
+            {{ k }}: {{ t['notif_st_' ~ k]|tojson }},
+            {% endfor %}
+        },
+    };
+</script>
+<script src="{{ url_for('static', filename='js/notif-pawang.js', v=asset_v) }}"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
 <script src="{{ url_for('static', filename='js/custom-select.js', v=asset_v) }}"></script>
@@ -581,6 +612,7 @@
     const incomingDist = document.getElementById("incoming-dist");
     const incomingTitle = document.getElementById("incoming-title");
     const incomingSub = document.getElementById("incoming-sub");
+    const incomingNomor = document.getElementById("incoming-nomor");
     const incomingPelapor = document.getElementById("incoming-pelapor");
     const incomingBarang = document.getElementById("incoming-barang");
     const incomingPakaian = document.getElementById("incoming-pakaian");
@@ -703,6 +735,8 @@
         incomingDist.textContent = task.eta_menit
             ? `${task.jarak_meter} m · ${TXT.eta_min_short_fmt.replace("{m}", task.eta_menit)}`
             : `${task.jarak_meter} m`;
+        incomingNomor.textContent = task.nomor_angkat;
+        incomingNomor.dataset.warna = task.warna_angkat;
         incomingTitle.textContent = TXT.inc_title_fmt.replace("{id}", task.id);
         incomingSub.textContent = TXT.inc_sub_fmt.replace("{time}", task.created_at);
         if (incomingPelapor) incomingPelapor.textContent = task.nama_pelapor || "Pengunjung";

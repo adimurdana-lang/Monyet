@@ -13,7 +13,19 @@ class Laporan:
     STATUS_SELESAI = "selesai"
     STATUS_DIBATALKAN = "dibatalkan"
     STATUS_PALSU = "palsu"
+    STATUS_KEDALUWARSA = "kedaluwarsa"
     MAX_FOTO = 3
+    # Warna layar HP yang mudah dibedakan dari jauh (tanpa hijau: menyatu dengan pohon)
+    WARNA_ANGKAT = ("Kuning", "Biru", "Merah", "Putih")
+
+    @staticmethod
+    def nomor_angkat(laporan_id: int) -> int:
+        """Nomor 2 digit (10-99) yang diangkat pengunjung di HP agar dikenali pawang."""
+        return 10 + laporan_id % 90
+
+    @classmethod
+    def warna_angkat(cls, laporan_id: int) -> str:
+        return cls.WARNA_ANGKAT[laporan_id % len(cls.WARNA_ANGKAT)]
 
     @staticmethod
     def parse_daftar_foto(foto_filename: str | None) -> list[str]:
@@ -162,6 +174,12 @@ class Laporan:
             raise ValueError("Hanya laporan berstatus menunggu yang bisa diproses.")
         self._id_pawang = id_pawang
         self.__status = self.STATUS_DIPROSES
+
+    def lepaskan(self) -> None:
+        """Pawang yang menangani berhalangan: laporan kembali menunggu."""
+        if self.__status != self.STATUS_DIPROSES:
+            raise ValueError("Laporan ini belum ditangani pawang.")
+        self.__status = self.STATUS_MENUNGGU
 
     def tandai_selesai(self) -> None:
         if self.__status not in (self.STATUS_MENUNGGU, self.STATUS_DIPROSES):

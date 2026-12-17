@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Tidak ada internet: SiPawang Bali</title>
+    <style>
+        :root { --bg: #f6f8fa; --ink: #0f172a; --muted: #64748b; --btn: #0f766e; --on-btn: #fff; }
+        [data-theme="dark"] { --bg: #0b1120; --ink: #f8fafc; --muted: #94a3b8; --btn: #14b8a6; --on-btn: #042f2e; }
+        body {
+            margin: 0; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding: 24px;
+            display: grid; place-content: center; justify-items: start; gap: 12px;
+            background: var(--bg); color: var(--ink);
+            font: 16px/1.55 Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+        p { margin: 0; max-width: 44ch; }
+        p[lang="en"] { color: var(--muted); font-size: 14px; }
+        button {
+            margin-top: 12px; padding: 0 24px; height: 50px; border: 0; border-radius: 12px;
+            background: var(--btn); color: var(--on-btn); font: inherit; font-weight: 600; cursor: pointer;
+        }
+    </style>
+    <script>
+        try {
+            if (localStorage.getItem("sipawang_theme") === "dark") document.documentElement.dataset.theme = "dark";
+        } catch (err) {}
+        // Dibuka sebagai halaman biasa (bukan pengiriman form) agar laporan tidak terkirim dua kali.
+        const cobaLagi = () => location.replace(location.href);
+        addEventListener("online", cobaLagi);
+    </script>
+</head>
+<body>
+    <h1>Tidak ada internet</h1>
+    <p>Halaman ini belum bisa dimuat. Kalau kamu baru menekan kirim, periksa lagi laporanmu setelah tersambung. Kalau mendesak, datangi pos jaga pawang terdekat.</p>
+    <p lang="en">No internet connection. If you just pressed send, check your report once you are back online. If it is urgent, go to the nearest handler post.</p>
+    <button type="button" onclick="cobaLagi()">Coba lagi</button>
+</body>
+</html>

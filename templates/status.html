@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, nomor_angkat, rute_progres, theme_btn %}
 {% block title %}{{ t.status_title }}{% endblock %}
 
 {% block head_extra %}
@@ -8,13 +8,22 @@
 {% endif %}
 {% endblock %}
 
+{% block lebar_pesan %}is-medium{% endblock %}
+
 {% block topbar %}
 <header class="site-header">
     <div class="header-inner">
+        {% if laporan %}
+        <span class="brand-link">
+            {{ brand_logo() }}
+            <span class="brand-name">SiPawang Bali</span>
+        </span>
+        {% else %}
         <a href="{{ url_for('halaman_utama') }}" class="brand-link">
             {{ brand_logo() }}
             <span class="brand-name">SiPawang Bali</span>
         </a>
+        {% endif %}
 
         <div class="header-tools">
             {{ lang_btn(t) }}
@@ -29,12 +38,24 @@
     {% if laporan %}
     {% set label_status = {'menunggu': t.st_menunggu, 'diproses': t.st_diproses, 'selesai': t.st_selesai} %}
 
-    {% set step_idx = 1 if laporan.status == 'menunggu' else (2 if laporan.status == 'diproses' else 3) %}
-    <div class="segment-bar order-stepper" aria-label="Progres laporan">
-        <span class="seg-item {% if step_idx == 1 %}is-active{% elif step_idx > 1 %}is-done{% endif %}"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_1 }}</span>
-        <span class="seg-item {% if step_idx == 2 %}is-active{% elif step_idx > 2 %}is-done{% endif %}"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_2 }}</span>
-        <span class="seg-item {% if step_idx == 3 %}is-active{% endif %}"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_3 }}</span>
-    </div>
+    {{ rute_progres(t, {'menunggu': 1, 'diproses': 2}.get(laporan.status, 3)) }}
+
+    <section class="nomor-kartu" data-warna="{{ laporan.warna_angkat }}" aria-label="{{ t.number_title }}">
+        {{ nomor_angkat(laporan, 'is-besar') }}
+        <div class="nomor-isi">
+            <h1>{{ t.number_title }}</h1>
+            <p>{{ t.number_desc_diproses if laporan.status == 'diproses' else t.number_desc_menunggu }}</p>
+        </div>
+        <button type="button" id="btn-angkat-nomor" class="nomor-tombol">{{ t.number_btn }}</button>
+    </section>
+
+    {% if laporan.boleh_ganti_pawang %}
+    <form action="{{ url_for('ganti_pawang_laporan') }}" method="POST" class="ganti-pawang">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <p>{{ t.late_note }}</p>
+        <button type="submit" class="btn-outline-pill">{{ t.btn_change_handler }}</button>
+    </form>
+    {% endif %}
 
     <div class="status-layout">
         <section class="map-card">
@@ -275,13 +296,12 @@
                     <form
                         action="{{ url_for('batal_laporan') }}"
                         method="POST"
-                        onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });'
+                        onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ (t.cancel_modal_desc_late if laporan.terlalu_lama else t.cancel_modal_desc)|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });'
                     >
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="btn-danger-pill">{{ t.btn_cancel_report }}</button>
                     </form>
                 {% endif %}
-                <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill">{{ t.btn_back_home }}</a>
             </div>
 
             {% if laporan.status in ('menunggu', 'diproses') %}
@@ -290,40 +310,93 @@
             {% endif %}
         </section>
     </div>
-    {% elif baru_selesai %}
-    <div class="segment-bar order-stepper" aria-label="Progres laporan">
-        <span class="seg-item is-done"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_1 }}</span>
-        <span class="seg-item is-done"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_2 }}</span>
-        <span class="seg-item is-active"><i class="seg-dot" aria-hidden="true"></i>{{ t.step_3 }}</span>
-    </div>
+    {% else %}
+    {% set selesai = hasil == 'selesai' %}
+    {% if selesai %}{{ rute_progres(t, 3) }}{% endif %}
+
     <section class="panel-card empty-status-card">
-        <div class="empty-status-icon" aria-hidden="true">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12"/>
+        <div class="empty-status-icon {% if not selesai %}is-warning{% endif %}" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                {% if selesai %}<polyline points="20 6 9 17 4 12"/>{% else %}<path d="M12 6v7M12 17.5v.01"/>{% endif %}
             </svg>
         </div>
+        {% if hasil == 'palsu' %}
+        <h1>{{ t.closed_palsu_title }}</h1>
+        {% if pesan_blokir %}
+        <p>{{ teks_pesan(pesan_blokir) }}</p>
+        <p>{{ t.block_help }}</p>
+        {% endif %}
+        {% elif hasil == 'kedaluwarsa' %}
+        <h1>{{ t.closed_kedaluwarsa_title }}</h1>
+        <p>{{ t.closed_kedaluwarsa_desc }}</p>
+        <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_create_report }}</a>
+        {% else %}
         <h1>{{ t.closed_title }}</h1>
         <p>{{ t.closed_desc }}</p>
-        <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_back_home }}</a>
-    </section>
-    {% else %}
-    <section class="panel-card empty-status-card">
-        <div class="empty-status-icon" aria-hidden="true">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
-                <circle cx="12" cy="11" r="2.5"/>
-            </svg>
-        </div>
-        <h1>{{ t.status_empty_title }}</h1>
-        <p>{{ t.status_empty_desc }}</p>
-        <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_create_report }}</a>
+        {% endif %}
+        <a href="{{ url_for('halaman_riwayat') }}" class="{{ 'btn-outline-pill' if hasil == 'kedaluwarsa' else 'btn-primary-pill' }} empty-status-cta">{{ t.btn_see_history }}</a>
+        {% if selesai %}
+        <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill empty-status-cta">{{ t.btn_back_home }}</a>
+        {% endif %}
     </section>
     {% endif %}
 </div>
+
+{% if laporan %}
+<dialog id="layar-nomor" class="nomor-layar" data-warna="{{ laporan.warna_angkat }}" aria-label="{{ t.number_title }} {{ laporan.nomor_angkat }}">
+    <button type="button" class="nomor-layar-isi" autofocus>
+        <span>{{ t.number_raise }}</span>
+        <strong>{{ laporan.nomor_angkat }}</strong>
+        <span>{{ t.number_close }}</span>
+    </button>
+</dialog>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 {% if laporan %}
+<script>
+    // Layar penuh berisi nomor. Tetap terbuka walau halaman dimuat ulang karena status berubah.
+    (function () {
+        const layar = document.getElementById("layar-nomor");
+        const KUNCI = "sipawang_layar_nomor";
+        const ID = {{ laporan.id|string|tojson }};
+        let kunciLayar = null;
+
+        const simpan = (nilai) => {
+            try {
+                if (nilai) sessionStorage.setItem(KUNCI, nilai);
+                else sessionStorage.removeItem(KUNCI);
+            } catch (err) {}
+        };
+        const jagaLayarMenyala = async () => {
+            try {
+                const kunci = await navigator.wakeLock.request("screen");
+                if (layar.open) kunciLayar = kunci;
+                else kunci.release();
+            } catch (err) {}
+        };
+        const buka = () => {
+            if (!layar.open) layar.showModal();
+            simpan(ID);
+            jagaLayarMenyala();
+        };
+
+        document.getElementById("btn-angkat-nomor").addEventListener("click", buka);
+        layar.addEventListener("click", () => layar.close());
+        layar.addEventListener("close", () => {
+            simpan(null);
+            if (kunciLayar) kunciLayar.release();
+            kunciLayar = null;
+        });
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && layar.open) jagaLayarMenyala();
+        });
+        try {
+            if (sessionStorage.getItem(KUNCI) === ID) buka();
+        } catch (err) {}
+    })();
+</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
 <script>
@@ -774,6 +847,7 @@
 <script>
     const statusAwal = {{ laporan.status|tojson }};
     const pawangAwal = {{ laporan.id_pawang|tojson }};
+    const bolehGantiAwal = {{ laporan.boleh_ganti_pawang|tojson }};
     const csrfStatusTok = {{ csrf_token|tojson }};
     let kanalSyncStatus = null;
     try {
@@ -804,7 +878,7 @@
             });
             if (!resp.ok) return;
             const d = await resp.json();
-            if (d.status !== statusAwal || d.id_pawang !== pawangAwal) {
+            if (d.status !== statusAwal || d.id_pawang !== pawangAwal || d.boleh_ganti_pawang !== bolehGantiAwal) {
                 clearInterval(timerStatus);
                 window.location.reload();
                 return;

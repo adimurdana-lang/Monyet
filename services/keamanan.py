@@ -108,6 +108,7 @@ class ValidasiKeamanan:
     BATAS_GAGAL_LOGIN_USERNAME = 10
     DURASI_KUNCI_LOGIN_MENIT = 10
     SIMPAN_JEJAK_JAM = 24  # Lama ID perangkat/riwayat disimpan sebelum dibersihkan
+    SIMPAN_RIWAYAT_HARI = 30  # Riwayat milik pengunjung, sama dengan umur cookie perangkat
     INTERVAL_BERSIH_DETIK = 600  # Jalankan pembersihan data kedaluwarsa maks tiap 10 menit
     MAKS_UKURAN_FOTO = 15 * 1024 * 1024  # 15 MB batas aman raw input (sebelum auto-kompres)
     MAKS_DIMENSI_FOTO = 1280  # Sisi terpanjang maksimal (px) setelah kompresi
@@ -431,6 +432,9 @@ class ValidasiKeamanan:
             return
         self._terakhir_bersih = sekarang_mono
         batas = (sekarang() - timedelta(hours=self.SIMPAN_JEJAK_JAM)).isoformat(timespec="seconds")
+        batas_riwayat = (sekarang() - timedelta(days=self.SIMPAN_RIWAYAT_HARI)).isoformat(
+            timespec="seconds"
+        )
         with self._db.get_koneksi() as conn:
             conn.execute(
                 """
@@ -440,6 +444,7 @@ class ValidasiKeamanan:
                 (batas,),
             )
             conn.execute("DELETE FROM riwayat_batal WHERE created_at < ?;", (batas,))
+            conn.execute("DELETE FROM riwayat_laporan WHERE ditutup_at < ?;", (batas_riwayat,))
             conn.execute("DELETE FROM gagal_login WHERE created_at < ?;", (batas,))
             conn.execute("DELETE FROM blokir_ip WHERE blocked_until < ?;", (sekarang_iso(),))
 

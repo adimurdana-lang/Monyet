@@ -1,6 +1,7 @@
 """Regresi alur laporan: penugasan pawang, laporan ganda, penutupan, dan bahasa pesan."""
 
 import ast
+import re
 from datetime import timedelta
 
 import pytest
@@ -208,16 +209,19 @@ def test_pelapor_melihat_layar_selesai_sekali(app):
     cek = pelapor.post("/api/status", headers={"X-CSRF-Token": csrf(pelapor)}).get_json()
     assert cek["status"] == "cleared"
     assert "Laporanmu sudah selesai" in pelapor.get("/status").get_data(as_text=True)
-    kedua = pelapor.get("/status").get_data(as_text=True)
+    kedua = pelapor.get("/status", follow_redirects=True).get_data(as_text=True)
     assert "Laporanmu sudah selesai" not in kedua
-    assert "Belum ada laporan" in kedua
+    assert "Riwayat laporan" in kedua
 
 
-def test_laporan_palsu_tidak_menampilkan_layar_selesai(app):
+def test_laporan_palsu_dijelaskan_ke_pelapor(app):
     pelapor = buat_klien(app)
     id_lap = id_dari_redirect(kirim_laporan(pelapor))
     aksi(login_pawang(app), id_lap, "palsu")
-    assert "Laporanmu sudah selesai" not in pelapor.get("/status").get_data(as_text=True)
+    html = pelapor.get("/status").get_data(as_text=True)
+    assert "Laporanmu sudah selesai" not in html
+    assert "ditandai palsu" in html and "diblokir sementara hingga" in html
+    assert pelapor.get("/status").headers["Location"].endswith("/riwayat")
 
 
 # ---------- Antrean petugas ----------
@@ -403,3 +407,134 @@ def test_semua_pesan_untuk_pengguna_punya_terjemahan():
     assert len(contoh) > 35
     belum = sorted(p for p in contoh if terjemahkan_pesan(p, "en") == p)
     assert belum == []
+
+
+# ---------- Rute progres & notifikasi ----------
+
+
+def _langkah_aktif(html):
+    return re.search(r'<li[^>]*aria-current="step"[^>]*>.*?<span>(.*?)</span>', html, re.S).group(1)
+
+
+def test_rute_progres_mengikuti_status_laporan(app):
+    pelapor = buat_klien(app)
+    kirim_laporan(pelapor)
+    assert _langkah_aktif(pelapor.get("/status").get_data(as_text=True)) == "Dilaporkan"
+
+    pawang = login_pawang(app)
+    laporan_id = baca("SELECT id FROM laporan")[0]["id"]
+    aksi(pawang, laporan_id, "ambil")
+    assert _langkah_aktif(pelapor.get("/status").get_data(as_text=True)) == "Menuju lokasi"
+
+    aksi(pawang, laporan_id, "selesai")
+    assert _langkah_aktif(pelapor.get("/status").get_data(as_text=True)) == "Selesai"
+
+
+def test_pesan_sukses_melayang_sedangkan_galat_tetap_di_halaman(app):
+    klien = buat_klien(app)
+    kirim_laporan(klien)
+    html = klien.get("/status").get_data(as_text=True)
+    assert 'class="flash-float' in html and "flash-note" not in html
+
+    html = klien.get("/status/1", follow_redirects=True).get_data(as_text=True)
+    assert "flash-note is-error" in html and 'class="flash-float' not in html
+
+
+# ---------- Satu halaman khusus selama laporan aktif ----------
+
+
+def test_pengunjung_terkunci_di_halaman_laporan_selama_aktif(app):
+    klien = buat_klien(app)
+    kirim_laporan(klien)
+    for alamat in ("/", "/riwayat"):
+        resp = klien.get(alamat)
+        assert resp.status_code == 302 and resp.headers["Location"].endswith("/status"), alamat
+
+    html = klien.get("/status").get_data(as_text=True)
+    assert 'class="floating-nav"' not in html
+    assert 'href="/"' not in html and 'href="/riwayat"' not in html
+
+    klien.post("/status/batal", data={"csrf_token": csrf(klien)})
+    assert klien.get("/").status_code == 200
+    assert 'href="/riwayat"' in klien.get("/").get_data(as_text=True)
+
+
+def test_halaman_pengunjung_tidak_disimpan_tombol_kembali(app):
+    klien = buat_klien(app)
+    assert "no-store" in klien.get("/").headers["Cache-Control"]
+
+
+# ---------- Nomor yang diangkat pengunjung ----------
+
+
+def test_nomor_angkat_sama_di_pengunjung_dan_petugas(app):
+    from models.laporan import Laporan
+
+    pelapor = buat_klien(app)
+    id_lap = id_dari_redirect(kirim_laporan(pelapor))
+    nomor, warna = Laporan.nomor_angkat(id_lap), Laporan.warna_angkat(id_lap)
+    penanda = f'data-nomor-angkat="{nomor}" data-warna="{warna}"'
+    assert penanda in pelapor.get("/status").get_data(as_text=True)
+    assert penanda in login_pawang(app).get("/petugas/dashboard").get_data(as_text=True)
+
+
+def test_nomor_angkat_dua_digit_dan_tidak_kembar_di_antrean():
+    from models.laporan import Laporan
+
+    nomor = [Laporan.nomor_angkat(i) for i in range(1, 91)]
+    assert len(set(nomor)) == 90 and min(nomor) == 10 and max(nomor) == 99
+    for i in range(1, 400):
+        assert Laporan.warna_angkat(i) in Laporan.WARNA_ANGKAT
+        assert Laporan.warna_angkat(i) != Laporan.warna_angkat(i + 1)
+
+
+# ---------- Riwayat ----------
+
+
+def _riwayat(klien):
+    return klien.get("/riwayat").get_data(as_text=True)
+
+
+def test_riwayat_mencatat_setiap_hasil(app):
+    sistem = __import__("app").sistem
+    made = login_pawang(app)
+
+    a = buat_klien(app)
+    assert "Belum ada laporan" in _riwayat(a)
+    aksi(made, id_dari_redirect(kirim_laporan(a)), "selesai")
+    assert "<dt>Ditangani</dt><dd>I Made Surya</dd>" in _riwayat(a)
+
+    b = buat_klien(app, ip="10.0.0.2")
+    kirim_laporan(b)
+    b.post("/status/batal", data={"csrf_token": csrf(b)})
+    assert "Dibatalkan" in _riwayat(b)
+
+    c = buat_klien(app, ip="10.0.0.3")
+    aksi(made, id_dari_redirect(kirim_laporan(c)), "palsu")
+    assert "Ditandai palsu" in _riwayat(c)
+
+    d = buat_klien(app, ip="10.0.0.4")
+    _tuakan_laporan(id_dari_redirect(kirim_laporan(d)), sistem.BATAS_MENUNGGU_JAM + 1)
+    assert "Tidak sempat ditangani" in _riwayat(d)
+
+
+def test_riwayat_hanya_milik_perangkat_sendiri_dan_tanpa_data_pribadi(app):
+    a = buat_klien(app)
+    kirim_laporan(a)
+    a.post("/status/batal", data={"csrf_token": csrf(a)})
+    assert "Dibatalkan" not in _riwayat(buat_klien(app))
+
+    kolom = set(baca("SELECT * FROM riwayat_laporan")[0])
+    assert not kolom & {"nama_pelapor", "ip_pelapor", "lat", "lng", "foto_filename"}
+
+
+def test_riwayat_lama_dibersihkan(app):
+    keamanan = __import__("app").keamanan
+    klien = buat_klien(app)
+    kirim_laporan(klien)
+    klien.post("/status/batal", data={"csrf_token": csrf(klien)})
+    keamanan.bersihkan_data_kedaluwarsa(paksa=True)
+    assert len(baca("SELECT id FROM riwayat_laporan")) == 1
+    tulis("UPDATE riwayat_laporan SET ditutup_at = '2020-01-01T00:00:00';")
+    keamanan.bersihkan_data_kedaluwarsa(paksa=True)
+    assert baca("SELECT id FROM riwayat_laporan") == []
