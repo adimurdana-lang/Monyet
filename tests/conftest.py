@@ -27,9 +27,9 @@ PNG_KECIL = base64.b64decode(
 @pytest.fixture(autouse=True)
 def db_bersih():
     with app_module.database.get_koneksi() as conn:
-        for tabel in ("laporan", "log_selesai", "blokir_ip", "riwayat_batal", "gagal_login"):
+        for tabel in ("laporan", "log_selesai", "blokir_ip", "riwayat_batal", "riwayat_laporan", "gagal_login", "langganan_notif"):
             conn.execute(f"DELETE FROM {tabel};")
-        conn.execute("UPDATE pawang SET status = 'tersedia';")
+        conn.execute("UPDATE pawang SET status = 'tersedia', terakhir_aktif = NULL;")
     yield
 
 

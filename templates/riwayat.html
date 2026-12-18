@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand_logo, lang_btn, nomor_angkat, theme_btn %}
+{% block title %}{{ t.history_title }}: SiPawang Bali{% endblock %}
+
+{% block lebar_pesan %}is-narrow{% endblock %}
+
+{% block topbar %}
+<header class="site-header">
+    <div class="header-inner">
+        <a href="{{ url_for('halaman_utama') }}" class="brand-link">
+            {{ brand_logo() }}
+            <span class="brand-name">SiPawang Bali</span>
+        </a>
+
+        <div class="header-tools">
+            {{ lang_btn(t) }}
+            {{ theme_btn(t) }}
+        </div>
+    </div>
+</header>
+{% endblock %}
+
+{% block content %}
+{% set label_hasil = {
+    'selesai': t.hist_selesai,
+    'dibatalkan': t.hist_dibatalkan,
+    'palsu': t.hist_palsu,
+    'kedaluwarsa': t.hist_kedaluwarsa,
+} %}
+<div class="page-container is-narrow">
+    <div class="riwayat-kepala">
+        <h1>{{ t.history_title }}</h1>
+        <p>{{ t.history_desc }}</p>
+    </div>
+
+    {% if riwayat %}
+    <ul class="riwayat-daftar">
+        {% for item in riwayat %}
+        {% set hasil = label_hasil.get(item.hasil, item.hasil) %}
+        <li>
+            <button type="button" class="riwayat-baris" data-buka="riwayat-{{ loop.index }}" aria-haspopup="dialog">
+                <span class="riwayat-judul">
+                    <strong>{{ opt_label(item.jenis_barang) }}</strong>
+                    <span>{{ item.area_wisata|title }}, {{ item.created_at[:16].replace('T', ' ') }}</span>
+                </span>
+                <span class="riwayat-hasil is-{{ item.hasil }}">{{ hasil }}</span>
+                <svg class="ico-sm riwayat-panah" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+            </button>
+
+            <dialog id="riwayat-{{ loop.index }}" class="app-modal riwayat-popup" aria-labelledby="riwayat-judul-{{ loop.index }}">
+                <div class="modal-card">
+                    <div class="riwayat-popup-kepala">
+                        <div>
+                            <h2 id="riwayat-judul-{{ loop.index }}" class="modal-title">{{ t.detail_title }}</h2>
+                            <span class="riwayat-hasil is-{{ item.hasil }}">{{ hasil }}</span>
+                        </div>
+                        {% if item.nomor_angkat %}
+                        <span role="img" aria-label="{{ t.hist_number_fmt.replace('{n}', item.nomor_angkat|string).replace('{warna}', opt_label(item.warna_angkat)|lower) }}">{{ nomor_angkat(item) }}</span>
+                        {% endif %}
+                    </div>
+
+                    <ol class="riwayat-waktu">
+                        <li><time>{{ item.created_at[11:16] }}</time><span>{{ t.hist_reported }}</span></li>
+                        {% if item.diambil_at %}
+                        <li><time>{{ item.diambil_at[11:16] }}</time><span>{{ t.hist_departed }}</span></li>
+                        {% endif %}
+                        <li class="is-{{ item.hasil }}">
+                            <time>{{ item.ditutup_at[11:16] }}</time>
+                            <span>
+                                {{ hasil }}
+                                <small>
+                                    {%- if item.durasi_menit < 60 -%}
+                                    {{ t.hist_duration_fmt.replace('{m}', item.durasi_menit|string) }}
+                                    {%- else -%}
+                                    {{ t.hist_duration_h_fmt.replace('{j}', (item.durasi_menit / 60)|round|int|string) }}
+                                    {%- endif -%}
+                                </small>
+                            </span>
+                        </li>
+                    </ol>
+
+                    <dl class="riwayat-data">
+                        {# Riwayat dari versi lama (tanpa laporan_id) tidak menyimpan pakaian dan patokan. #}
+                        {% set kosong = t.hist_not_filled if item.laporan_id else '' %}
+                        {% for nama, nilai in (
+                            (t.dl_item, opt_label(item.jenis_barang)),
+                            (t.hist_area, item.area_wisata|title),
+                            (t.hist_handler, item.nama_pawang),
+                            (t.dl_color, opt_label(item.warna_baju)),
+                            (t.dl_trait, opt_label(item.ciri_pakaian) or kosong),
+                            (t.dl_landmark, item.catatan or kosong),
+                        ) %}
+                        {% if nilai %}
+                        <div><dt>{{ nama }}</dt><dd>{{ nilai }}</dd></div>
+                        {% endif %}
+                        {% endfor %}
+                    </dl>
+
+                    <button type="button" class="btn-outline-pill" data-tutup autofocus>{{ t.btn_close }}</button>
+                </div>
+            </dialog>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <section class="panel-card empty-status-card">
+        <h2>{{ t.status_empty_title }}</h2>
+        <p>{{ t.status_empty_desc }}</p>
+        <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_create_report }}</a>
+    </section>
+    {% endif %}
+    <button type="button" id="btn-pasang" class="btn-outline-pill tombol-pasang" hidden>{{ t.btn_install }}</button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.querySelectorAll("[data-buka]").forEach((baris) => {
+        const popup = document.getElementById(baris.dataset.buka);
+        baris.addEventListener("click", () => popup.showModal());
+        popup.addEventListener("click", (e) => {
+            // Ketuk tombol Tutup atau area gelap di luar kartu
+            if (e.target === popup || e.target.closest("[data-tutup]")) popup.close();
+        });
+    });
+</script>
+{% endblock %}

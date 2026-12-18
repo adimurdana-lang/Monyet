@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
+{% block title %}{{ t.block_title }}: SiPawang Bali{% endblock %}
+
+{% block lebar_pesan %}is-narrow{% endblock %}
+
+{% block topbar %}
+<header class="site-header">
+    <div class="header-inner">
+        <span class="brand-link">
+            {{ brand_logo() }}
+            <span class="brand-name">SiPawang Bali</span>
+        </span>
+
+        <div class="header-tools">
+            {{ lang_btn(t) }}
+            {{ theme_btn(t) }}
+        </div>
+    </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="page-container is-narrow">
+    <section class="panel-card empty-status-card">
+        <div class="empty-status-icon is-warning" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v7M12 17.5v.01"/></svg>
+        </div>
+        <h1>{{ t.block_title }}</h1>
+        <p>{{ teks_pesan(pesan_blokir) }}</p>
+        <p>{{ t.block_help }}</p>
+        <a href="{{ url_for('halaman_riwayat') }}" class="btn-outline-pill empty-status-cta">{{ t.btn_see_history }}</a>
+    </section>
+</div>
+{% endblock %}

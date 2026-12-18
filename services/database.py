@@ -25,7 +25,7 @@ class Database:
 
     def __init__(self, db_path: str | Path, password_awal_pawang: str | None = None):
         """
-        password_awal_pawang: password untuk 4 akun pawang awal jika tabel masih kosong.
+        password_awal_pawang: password untuk 5 akun pawang awal jika username belum ada.
         None berarti tidak membuat akun apa pun (dipakai di produksi tanpa password yang diatur).
         """
         self._db_path = Path(db_path)
@@ -98,6 +98,7 @@ class Database:
                     lat REAL NOT NULL,
                     lng REAL NOT NULL,
                     gps_updated_at TEXT,
+                    terakhir_aktif TEXT,
                     status TEXT NOT NULL DEFAULT 'tersedia'
                 );
                 """
@@ -116,10 +117,12 @@ class Database:
                     lat REAL NOT NULL,
                     lng REAL NOT NULL,
                     pelapor_gps_updated_at TEXT,
+                    lokasi_manual INTEGER NOT NULL DEFAULT 0,
                     ip_pelapor TEXT NOT NULL,
                     perangkat_id TEXT,
                     id_pawang INTEGER,
                     jarak_pawang REAL,
+                    reassigned_from TEXT DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'menunggu',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
@@ -171,6 +174,40 @@ class Database:
                 );
                 """
             )
+            # Riwayat yang dibaca pengunjung: sengaja tanpa nama, IP, koordinat, dan foto.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS riwayat_laporan (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    perangkat_id TEXT NOT NULL,
+                    area_wisata TEXT NOT NULL,
+                    jenis_barang TEXT NOT NULL,
+                    hasil TEXT NOT NULL,
+                    nama_pawang TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    ditutup_at TEXT NOT NULL,
+                    laporan_id INTEGER,
+                    warna_baju TEXT NOT NULL DEFAULT '',
+                    ciri_pakaian TEXT NOT NULL DEFAULT '',
+                    catatan TEXT NOT NULL DEFAULT '',
+                    diambil_at TEXT
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS langganan_notif (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    pawang_id INTEGER NOT NULL,
+                    endpoint TEXT NOT NULL UNIQUE,
+                    p256dh TEXT NOT NULL,
+                    auth TEXT NOT NULL,
+                    lang TEXT NOT NULL DEFAULT 'id',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (pawang_id) REFERENCES pawang(id) ON DELETE CASCADE
+                );
+                """
+            )
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS gagal_login (
@@ -185,11 +222,20 @@ class Database:
     def _migrasi_kolom(self) -> None:
         """Menambah kolom baru pada database lama yang dibuat sebelum kolom tersebut ada."""
         kolom_baru = {
-            "pawang": [("gps_updated_at", "TEXT")],
+            "pawang": [("gps_updated_at", "TEXT"), ("terakhir_aktif", "TEXT")],
+            "riwayat_laporan": [
+                ("laporan_id", "INTEGER"),
+                ("warna_baju", "TEXT NOT NULL DEFAULT ''"),
+                ("ciri_pakaian", "TEXT NOT NULL DEFAULT ''"),
+                ("catatan", "TEXT NOT NULL DEFAULT ''"),
+                ("diambil_at", "TEXT"),
+            ],
             "laporan": [
                 ("perangkat_id", "TEXT"),
                 ("nama_pelapor", "TEXT NOT NULL DEFAULT 'Pengunjung'"),
                 ("pelapor_gps_updated_at", "TEXT"),
+                ("reassigned_from", "TEXT DEFAULT ''"),
+                ("lokasi_manual", "INTEGER NOT NULL DEFAULT 0"),
             ],
             "log_selesai": [
                 ("perangkat_id", "TEXT"),
@@ -220,6 +266,7 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_log_selesai_lap ON log_selesai(laporan_id);",
             "CREATE INDEX IF NOT EXISTS idx_log_selesai_perangkat ON log_selesai(perangkat_id, id DESC);",
             "CREATE INDEX IF NOT EXISTS idx_riwayat_batal_perangkat ON riwayat_batal(perangkat_id, created_at);",
+            "CREATE INDEX IF NOT EXISTS idx_riwayat_laporan_perangkat ON riwayat_laporan(perangkat_id, id DESC);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_ip ON gagal_login(ip_address, created_at);",
             "CREATE INDEX IF NOT EXISTS idx_gagal_login_user ON gagal_login(username, created_at);",
         )
@@ -242,15 +289,17 @@ class Database:
 
     def _isi_data_awal_pawang(self, password: str) -> None:
         """Mengisi 5 akun pawang (2 Uluwatu, 2 Sangeh, 1 Undiksha Denpasar) bila username belum ada."""
+        # Di server sungguhan petugas baru bertugas setelah login; akun demo langsung siap dicoba.
+        status = "tersedia" if password == PASSWORD_DEMO else "offline"
         with self.get_koneksi() as conn:
             password_hash = generate_password_hash(password)
             conn.executemany(
                 """
                 INSERT OR IGNORE INTO pawang (nama, username, password_hash, area_tugas, pos_jaga, lat, lng, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'tersedia');
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
-                    (nama, username, password_hash, area, pos, lat, lng)
+                    (nama, username, password_hash, area, pos, lat, lng, status)
                     for nama, username, area, pos, lat, lng in DATA_PAWANG_AWAL
                 ],
             )

@@ -85,7 +85,7 @@ def test_form_dropdown_dan_kirim_multi_barang(app):
 
 def test_halaman_status_kosong_dan_redirect_aktif(app):
     klien = buat_klien(app)
-    kosong = klien.get("/status")
+    kosong = klien.get("/status", follow_redirects=True)
     assert kosong.status_code == 200
     assert "Belum ada laporan" in kosong.get_data(as_text=True)
 

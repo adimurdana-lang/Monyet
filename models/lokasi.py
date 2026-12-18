@@ -57,11 +57,5 @@ class Lokasi:
         )
         return menit_jalan + max(0, int(buffer_menit))
 
-    def estimasi_menit_ke(self, tujuan: "Lokasi", buffer_menit: int = 0) -> int:
-        """Menghitung estimasi waktu jalan kaki ke titik tujuan (menit)."""
-        return self.estimasi_menit_dari_jarak(
-            self.hitung_jarak_ke(tujuan), buffer_menit=buffer_menit
-        )
-
     def __repr__(self) -> str:
         return f"Lokasi(lat={self._lat:.6f}, lng={self._lng:.6f})"

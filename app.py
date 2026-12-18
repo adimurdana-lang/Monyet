@@ -25,10 +25,12 @@ from models import Laporan, Lokasi, Pelapor, Pawang
 from services import (
     LANG_VALID,
     Database,
+    Notifikasi,
     SistemPawang,
     ValidasiKeamanan,
     ambil_teks,
     terjemahkan_nilai,
+    terjemahkan_pesan,
 )
 from services.database import PASSWORD_DEMO
 
@@ -60,7 +62,7 @@ CSP_POLICY = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "
-    "connect-src 'self' https://routing.openstreetmap.de; "
+    "connect-src 'self' https://routing.openstreetmap.de https://router.project-osrm.org; "
     "frame-ancestors 'none'; "
     "base-uri 'self'; "
     "form-action 'self'; "
@@ -69,11 +71,10 @@ CSP_POLICY = (
 
 
 def _hitung_versi_aset() -> str:
-    css_path = BASE_DIR / "static" / "css" / "style.css"
-    try:
-        return hashlib.sha256(css_path.read_bytes()).hexdigest()[:10]
-    except OSError:
-        return "1"
+    h = hashlib.sha256()
+    for p in (BASE_DIR / "static/css/style.css", *sorted((BASE_DIR / "static/js").glob("*.js"))):
+        h.update(p.read_bytes())
+    return h.hexdigest()[:10]
 
 
 VERSI_ASET = _hitung_versi_aset()
@@ -139,8 +140,27 @@ def file_terlalu_besar(_err):
 # Inisialisasi objek utama (OOP)
 database = Database(DB_PATH, password_awal_pawang=_password_awal_pawang())
 keamanan = ValidasiKeamanan(database)
-sistem = SistemPawang(database, keamanan, upload_dir=UPLOAD_DIR)
+notifikasi = Notifikasi(
+    database,
+    DATA_DIR / "vapid_key",
+    # Alamat yang bisa dihubungi layanan push bila ada masalah, mis. mailto:admin@domain-anda.com
+    kontak=os.environ.get("VAPID_KONTAK", "mailto:admin@example.com"),
+)
+sistem = SistemPawang(database, keamanan, upload_dir=UPLOAD_DIR, notifikasi=notifikasi)
 app.teardown_appcontext(database.tutup_koneksi_request)
+
+
+ENDPOINT_TANPA_DATA = {"static", "foto_laporan", "service_worker", "manifest_aplikasi"}
+
+
+@app.before_request
+def rapikan_sebelum_request():
+    """Tanpa penjadwal terpisah: batas waktu diperiksa setiap ada yang membuka aplikasi."""
+    if request.endpoint in ENDPOINT_TANPA_DATA:
+        return
+    if type(session.get("pawang_id")) is int:
+        sistem.catat_kehadiran(session["pawang_id"])
+    sistem.rapikan_antrean()
 
 
 @app.after_request
@@ -159,6 +179,9 @@ def terapkan_header_dan_kompresi(resp):
 
     if request.endpoint == "static" and request.args.get("v"):
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif resp.mimetype == "text/html":
+        # Tombol kembali harus meminta ulang ke server, bukan menampilkan form/status lama.
+        resp.headers.setdefault("Cache-Control", "no-store")
 
     if (
         200 <= resp.status_code < 300
@@ -243,6 +266,7 @@ def suntik_global_template():
         "t": ambil_teks(lang),
         "asset_v": VERSI_ASET,
         "opt_label": lambda val: terjemahkan_nilai(val, lang),
+        "teks_pesan": lambda pesan: terjemahkan_pesan(pesan, lang),
     }
 
 
@@ -279,12 +303,66 @@ def ambil_pawang_aktif() -> Pawang | None:
 
 
 # ==========================================
+# APLIKASI TERPASANG (PWA)
+# ==========================================
+
+
+@app.route("/manifest.webmanifest", defaults={"peran": "pengunjung"})
+@app.route("/petugas/manifest.webmanifest", defaults={"peran": "petugas"})
+def manifest_aplikasi(peran: str):
+    """Pengunjung dan petugas memasang aplikasi yang sama, tetapi dibuka di halaman berbeda."""
+    petugas = peran == "petugas"
+    mulai = "/petugas" if petugas else "/"
+    resp = jsonify(
+        {
+            "id": mulai,
+            "name": "SiPawang Petugas" if petugas else "SiPawang Bali",
+            "short_name": "Pawang" if petugas else "SiPawang",
+            "lang": "id",
+            "start_url": mulai,
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#ffffff",
+            "theme_color": "#0f766e",
+            "icons": [
+                {
+                    "src": url_for("static", filename=f"icons/{nama}.png"),
+                    "sizes": ukuran,
+                    "type": "image/png",
+                    "purpose": guna,
+                }
+                for nama, ukuran, guna in (
+                    ("icon-192", "192x192", "any"),
+                    ("icon-512", "512x512", "any"),
+                    ("maskable-512", "512x512", "maskable"),
+                )
+            ],
+        }
+    )
+    resp.mimetype = "application/manifest+json"
+    return resp
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Disajikan dari akar situs agar service worker berlaku untuk semua halaman."""
+    resp = send_from_directory(BASE_DIR / "static" / "js", "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+# ==========================================
 # HALAMAN PENGUNJUNG (PELAPOR)
 # ==========================================
 
 
 @app.route("/")
 def halaman_utama():
+    if sistem.id_laporan_aktif_perangkat(baca_perangkat_id_aktif()):
+        return redirect(url_for("halaman_status"))
+    aman, pesan_blokir = keamanan.cek_blokir(baca_perangkat_id_aktif() or "", ambil_ip_klien())
+    if not aman:
+        return render_template("terblokir.html", pesan_blokir=pesan_blokir)
     return render_template(
         "index.html",
         barang_list=Laporan.BARANG_VALID,
@@ -314,7 +392,11 @@ def api_cek_lokasi():
         )
 
     pawang_terdekat, jarak = sistem.cari_pawang_terdekat(lokasi, area["kode"])
-    semua_pawang = sistem.ambil_semua_pawang(area["kode"])
+    semua_pawang = [
+        p
+        for p in sistem.ambil_semua_pawang(area["kode"])
+        if p.status != Pawang.STATUS_OFFLINE
+    ]
     jumlah_tersedia = sum(1 for p in semua_pawang if p.is_tersedia())
     info_area = keamanan.AREA_WISATA[area["kode"]]
 
@@ -391,8 +473,7 @@ def kirim_laporan():
         flash(pesan_batas, "error")
         # id_aktif hanya terisi jika laporan itu dibuat oleh perangkat ini sendiri
         if id_aktif:
-            session["punya_laporan_aktif"] = True
-            session.modified = True
+            session["laporan_dipantau"] = id_aktif
             return redirect(url_for("halaman_status"))
         return redirect(url_for("halaman_utama"))
 
@@ -495,23 +576,48 @@ def kirim_laporan():
         catatan=catatan,
         lokasi=lokasi,
         foto_filename=foto_filename,
+        lokasi_manual=request.form.get("sumber_lokasi") == "manual",
     )
+    if laporan is None:
+        # Kiriman kembar (mis. tombol tertekan dua kali): laporan pertama yang dipakai.
+        return redirect(url_for("halaman_status"))
 
-    session["punya_laporan_aktif"] = True
-    session.modified = True
-    flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
+    session["laporan_dipantau"] = laporan.id
+    if laporan.id_pawang:
+        flash("Laporan dikirim. Pawang terdekat telah diberitahu", "sukses")
+    else:
+        flash(
+            "Laporan masuk antrean. Semua pawang sedang sibuk, laporanmu diteruskan begitu ada yang siap.",
+            "warning",
+        )
     return redirect(url_for("halaman_status"))
 
 
 @app.route("/status", methods=["GET"])
 def halaman_status():
+    """Satu-satunya halaman pengunjung selama laporannya aktif, lalu layar penutup sekali."""
     perangkat_id = baca_perangkat_id_aktif()
     detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
     if detail:
-        session["punya_laporan_aktif"] = True
-    else:
-        session.pop("punya_laporan_aktif", None)
-    return render_template("status.html", laporan=detail)
+        session["laporan_dipantau"] = detail["id"]
+        return render_template("status.html", laporan=detail)
+    penutupan = sistem.ambil_penutupan(session.pop("laporan_dipantau", None), perangkat_id)
+    if not penutupan or penutupan["hasil"] == Laporan.STATUS_DIBATALKAN:
+        return redirect(url_for("halaman_riwayat"))
+    _, pesan_blokir = keamanan.cek_blokir(perangkat_id, ambil_ip_klien())
+    return render_template(
+        "status.html", laporan=None, hasil=penutupan["hasil"], pesan_blokir=pesan_blokir
+    )
+
+
+@app.route("/riwayat", methods=["GET"])
+def halaman_riwayat():
+    perangkat_id = baca_perangkat_id_aktif()
+    if sistem.id_laporan_aktif_perangkat(perangkat_id):
+        return redirect(url_for("halaman_status"))
+    return render_template(
+        "riwayat.html", riwayat=sistem.ambil_riwayat_perangkat(perangkat_id)
+    )
 
 
 @app.route("/status/batal", methods=["POST"])
@@ -527,9 +633,22 @@ def batal_laporan():
 
     ok, kategori, pesan = sistem.batalkan_laporan_pelapor(id_aktif)
     if ok:
-        session.pop("punya_laporan_aktif", None)
+        session.pop("laporan_dipantau", None)
     flash(pesan, kategori)
     return redirect(url_for("halaman_utama"))
+
+
+@app.route("/status/ganti-pawang", methods=["POST"])
+def ganti_pawang_laporan():
+    if not csrf_valid():
+        flash("Sesi tidak valid. Coba ulangi.", "error")
+    else:
+        id_aktif = sistem.id_laporan_aktif_perangkat(baca_perangkat_id_aktif())
+        if id_aktif and sistem.minta_pawang_lain(id_aktif):
+            flash("Kami carikan pawang lain untukmu.", "sukses")
+        else:
+            flash("Pawang masih dalam perjalanan. Tunggu sebentar lagi.", "warning")
+    return redirect(url_for("halaman_status"))
 
 
 @app.route("/status/<path:_subpath>", methods=["GET"])
@@ -546,12 +665,13 @@ def api_status_laporan():
     perangkat_id = baca_perangkat_id_aktif()
     detail = sistem.ambil_laporan_aktif_perangkat(perangkat_id)
     if detail:
-        session["punya_laporan_aktif"] = True
+        session["laporan_dipantau"] = detail["id"]
         return jsonify(
             {
                 "status": detail["status"],
                 "id_pawang": detail["id_pawang"],
                 "nama_pawang": detail["nama_pawang"],
+                "boleh_ganti_pawang": detail["boleh_ganti_pawang"],
                 "nama_pelapor": detail["nama_pelapor"],
                 "lat": detail["lat"],
                 "lng": detail["lng"],
@@ -568,7 +688,7 @@ def api_status_laporan():
                 "eta_berlalu_detik": detail["eta_berlalu_detik"],
             }
         )
-    if session.pop("punya_laporan_aktif", None):
+    if "laporan_dipantau" in session:
         return jsonify({"status": "cleared", "id_pawang": None, "eta_menit": None}), 200
     return jsonify({"error": "not_found"}), 404
 
@@ -653,6 +773,7 @@ def login_pawang():
             return redirect(url_for("login_pawang"))
 
         keamanan.reset_gagal_login(ip_klien, username)
+        sistem.mulai_bertugas(pawang)
         bahasa_aktif = ambil_bahasa()
         perangkat_lama = baca_perangkat_id_aktif()
         session.clear()
@@ -671,10 +792,12 @@ def login_pawang():
 @app.route("/petugas/logout", methods=["POST"])
 def logout_pawang():
     if csrf_valid():
-        pid = session.pop("pawang_id", None)
+        pawang = ambil_pawang_aktif()
+        session.pop("pawang_id", None)
         session["csrf_token"] = keamanan.buat_csrf_token()
-        if pid:
-            sistem.matikan_gps_pawang(pid)
+        notifikasi.hapus_langganan(session.pop("notif_id", None))
+        if pawang:
+            sistem.selesai_bertugas(pawang)
     return redirect(url_for("login_pawang"))
 
 
@@ -688,6 +811,8 @@ def _ringkas_tugas_menunggu(
         {
             "id": item["id"],
             "nama_pelapor": item.get("nama_pelapor") or "Pengunjung",
+            "nomor_angkat": item["nomor_angkat"],
+            "warna_angkat": item["warna_angkat"],
             "jenis_barang": terjemahkan_nilai(item["jenis_barang"], lang),
             "warna_baju": terjemahkan_nilai(item["warna_baju"], lang),
             "ciri_pakaian": terjemahkan_nilai(item["ciri_pakaian"] or "", lang),
@@ -736,7 +861,38 @@ def dashboard_pawang():
         versi=versi,
         preset_simulasi=keamanan.PRESET_SIMULASI,
         pos_awal=pos_awal,
+        kunci_notif=notifikasi.kunci_publik,
     )
+
+
+@app.route("/petugas/api/notif", methods=["POST", "DELETE"])
+def api_notifikasi_pawang():
+    """Mendaftarkan atau melepas HP petugas ini dari notifikasi laporan baru."""
+    pawang = ambil_pawang_aktif()
+    if not pawang:
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    if not csrf_valid():
+        return jsonify({"ok": False, "error": "csrf_invalid"}), 403
+    if request.method == "DELETE":
+        notifikasi.hapus_langganan(session.pop("notif_id", None))
+        return jsonify({"ok": True})
+
+    lang = ambil_bahasa()
+    langganan_id = notifikasi.simpan_langganan(pawang.id, request.get_json(silent=True), lang)
+    if langganan_id is None:
+        return jsonify({"ok": False, "error": "invalid_subscription"}), 400
+    if session.get("notif_id") != langganan_id:
+        # Perangkat yang baru didaftarkan langsung menerima contoh, jadi petugas tahu ini berfungsi.
+        session["notif_id"] = langganan_id
+        t = ambil_teks(lang)
+        pesan = {
+            "judul": t["push_tes_judul"],
+            "isi": t["push_tes_isi"],
+            "url": url_for("dashboard_pawang"),
+            "tag": "tes",
+        }
+        notifikasi.kirim(pawang.id, lambda _lang: pesan, langganan_id)
+    return jsonify({"ok": True})
 
 
 @app.route("/petugas/api/lokasi", methods=["POST"])

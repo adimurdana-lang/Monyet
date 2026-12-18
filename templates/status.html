@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, nomor_angkat, rute_progres, theme_btn %}
 {% block title %}{{ t.status_title }}{% endblock %}
 
 {% block head_extra %}
@@ -8,13 +8,22 @@
 {% endif %}
 {% endblock %}
 
+{% block lebar_pesan %}is-medium{% endblock %}
+
 {% block topbar %}
 <header class="site-header">
     <div class="header-inner">
+        {% if laporan %}
+        <span class="brand-link">
+            {{ brand_logo() }}
+            <span class="brand-name">SiPawang Bali</span>
+        </span>
+        {% else %}
         <a href="{{ url_for('halaman_utama') }}" class="brand-link">
             {{ brand_logo() }}
             <span class="brand-name">SiPawang Bali</span>
         </a>
+        {% endif %}
 
         <div class="header-tools">
             {{ lang_btn(t) }}
@@ -29,11 +38,24 @@
     {% if laporan %}
     {% set label_status = {'menunggu': t.st_menunggu, 'diproses': t.st_diproses, 'selesai': t.st_selesai} %}
 
-    <div class="segment-bar" aria-label="Progres laporan">
-        <span class="seg-item {% if laporan.status == 'menunggu' %}is-active{% endif %}">{{ t.step_1 }}</span>
-        <span class="seg-item {% if laporan.status == 'diproses' %}is-active{% endif %}">{{ t.step_2 }}</span>
-        <span class="seg-item {% if laporan.status == 'selesai' %}is-active{% endif %}">{{ t.step_3 }}</span>
-    </div>
+    {{ rute_progres(t, {'menunggu': 1, 'diproses': 2}.get(laporan.status, 3)) }}
+
+    <section class="nomor-kartu" data-warna="{{ laporan.warna_angkat }}" aria-label="{{ t.number_title }}">
+        {{ nomor_angkat(laporan, 'is-besar') }}
+        <div class="nomor-isi">
+            <h1>{{ t.number_title }}</h1>
+            <p>{{ t.number_desc_diproses if laporan.status == 'diproses' else t.number_desc_menunggu }}</p>
+        </div>
+        <button type="button" id="btn-angkat-nomor" class="nomor-tombol">{{ t.number_btn }}</button>
+    </section>
+
+    {% if laporan.boleh_ganti_pawang %}
+    <form action="{{ url_for('ganti_pawang_laporan') }}" method="POST" class="ganti-pawang">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <p>{{ t.late_note }}</p>
+        <button type="submit" class="btn-outline-pill">{{ t.btn_change_handler }}</button>
+    </form>
+    {% endif %}
 
     <div class="status-layout">
         <section class="map-card">
@@ -48,8 +70,17 @@
                 <span class="map-top-tag">{{ label_status.get(laporan.status, laporan.status) }} · {{ laporan.area_wisata|title }}</span>
 
                 <div class="map-fab-stack">
+                    <button type="button" id="btn-status-recenter" class="fab-circle" aria-label="{{ t.map_recenter_aria }}" title="{{ t.map_recenter_aria }}">
+                        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="15 3 21 3 21 9"/>
+                            <polyline points="9 21 3 21 3 15"/>
+                            <line x1="21" y1="3" x2="14" y2="10"/>
+                            <line x1="3" y1="21" x2="10" y2="14"/>
+                        </svg>
+                    </button>
                     <a
-                        href="https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}"
+                        id="fab-status-gmaps"
+                        href="{% if laporan.pawang_lat is not none and laporan.pawang_lng is not none %}https://www.google.com/maps/dir/?api=1&origin={{ laporan.pawang_lat }},{{ laporan.pawang_lng }}&destination={{ laporan.lat }},{{ laporan.lng }}&travelmode=walking{% else %}https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}{% endif %}"
                         target="_blank"
                         rel="noopener noreferrer"
                         class="fab-circle"
@@ -61,21 +92,58 @@
                         </svg>
                     </a>
                 </div>
+
+                {% if laporan.pawang_lat is not none and laporan.pawang_lng is not none %}
+                <div class="map-route-hud" id="status-route-hud">
+                    <div class="hud-left">
+                        <span class="hud-mode-icon is-blue" aria-hidden="true">
+                            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                            </svg>
+                        </span>
+                        <div class="hud-copy">
+                            <strong id="status-hud-title">{{ t.eta_route_pill_fmt.replace('{d}', (laporan.jarak_pawang|round|int)|string).replace('{m}', (laporan.eta_sisa_menit or laporan.eta_menit or 1)|string) }}</strong>
+                            <span id="status-hud-sub">{{ laporan.pos_pawang or laporan.area_wisata|title }}</span>
+                        </div>
+                    </div>
+                    <a
+                        id="status-hud-gmaps"
+                        href="https://www.google.com/maps/dir/?api=1&origin={{ laporan.pawang_lat }},{{ laporan.pawang_lng }}&destination={{ laporan.lat }},{{ laporan.lng }}&travelmode=walking"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="hud-dir-btn"
+                    >
+                        <span>{{ t.map_nav_gmaps }}</span>
+                    </a>
+                </div>
+                {% endif %}
             </div>
 
+            <div class="sheet-handle" aria-hidden="true"></div>
             <div class="dispatch-panel">
-                <div class="pawang-row is-picked is-flush">
-                    <div class="pawang-id">
-                        <i class="pawang-status-dot is-nearest" aria-hidden="true"></i>
-                        <div>
-                            <strong>
+                <div class="driver-hero-card is-status-card">
+                    <div class="driver-hero-top">
+                        <div class="driver-avatar {% if laporan.status == 'diproses' %}is-live{% endif %}" aria-hidden="true">
+                            {% if laporan.nama_pawang %}
+                                {{ laporan.nama_pawang.split()[0][0]|upper }}{{ (laporan.nama_pawang.split()[-1][0]|upper) if laporan.nama_pawang.split()|length > 1 else '' }}
+                            {% else %}
+                                PW
+                            {% endif %}
+                        </div>
+                        <div class="driver-hero-meta">
+                            <div class="driver-name-row">
+                                <strong>
+                                    {% if laporan.nama_pawang %}
+                                        {{ laporan.nama_pawang }}
+                                    {% else %}
+                                        {{ t.waiting_handler }}
+                                    {% endif %}
+                                </strong>
                                 {% if laporan.nama_pawang %}
-                                    {{ laporan.nama_pawang }}
-                                {% else %}
-                                    {{ t.waiting_handler }}
+                                    <span class="nearest-tag">{{ t.pawang_card_verified }}</span>
                                 {% endif %}
-                            </strong>
-                            <span>
+                            </div>
+                            <span class="driver-post">
                                 {% if laporan.status == 'menunggu' %}
                                     {{ laporan.pos_pawang or t.desc_menunggu }}
                                 {% elif laporan.status == 'diproses' %}
@@ -85,15 +153,15 @@
                                 {% endif %}
                             </span>
                         </div>
+                        {% if laporan.jarak_pawang is not none %}
+                            <div class="driver-eta-box">
+                                {% if laporan.eta_sisa_menit is not none %}
+                                    <span class="pawang-eta" id="eta-min-pill">{{ t.eta_min_short_fmt.replace('{m}', laporan.eta_sisa_menit|string) }}</span>
+                                {% endif %}
+                                <span class="pawang-dist" id="eta-dist-pill">{{ laporan.jarak_pawang|round|int }} m</span>
+                            </div>
+                        {% endif %}
                     </div>
-                    {% if laporan.jarak_pawang is not none %}
-                        <div class="pawang-metric">
-                            {% if laporan.eta_sisa_menit is not none %}
-                                <span class="pawang-eta" id="eta-min-pill">{{ t.eta_min_short_fmt.replace('{m}', laporan.eta_sisa_menit|string) }}</span>
-                            {% endif %}
-                            <span class="pawang-dist" id="eta-dist-pill">{{ laporan.jarak_pawang|round|int }} m</span>
-                        </div>
-                    {% endif %}
                 </div>
 
                 {% if laporan.status in ('menunggu', 'diproses') %}
@@ -216,24 +284,24 @@
 
             <div class="cta-stack">
                 <a
-                    href="https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}"
+                    id="btn-status-gmaps"
+                    href="{% if laporan.pawang_lat is not none and laporan.pawang_lng is not none %}https://www.google.com/maps/dir/?api=1&origin={{ laporan.pawang_lat }},{{ laporan.pawang_lng }}&destination={{ laporan.lat }},{{ laporan.lng }}&travelmode=walking{% else %}https://www.google.com/maps?q={{ laporan.lat }},{{ laporan.lng }}{% endif %}"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="btn-primary-pill"
                 >
-                    {{ t.btn_open_gmaps }}
+                    {{ t.map_nav_gmaps if (laporan.pawang_lat is not none and laporan.pawang_lng is not none) else t.btn_open_gmaps }}
                 </a>
                 {% if laporan.status in ('menunggu', 'diproses') %}
                     <form
                         action="{{ url_for('batal_laporan') }}"
                         method="POST"
-                        onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ t.cancel_modal_desc|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });"
+                        onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.cancel_modal_title|tojson }}, desc: {{ (t.cancel_modal_desc_late if laporan.terlalu_lama else t.cancel_modal_desc)|tojson }}, confirmLabel: {{ t.cancel_modal_yes|tojson }}, danger: true });'
                     >
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="btn-danger-pill">{{ t.btn_cancel_report }}</button>
                     </form>
                 {% endif %}
-                <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill">{{ t.btn_back_home }}</a>
             </div>
 
             {% if laporan.status in ('menunggu', 'diproses') %}
@@ -243,27 +311,98 @@
         </section>
     </div>
     {% else %}
+    {% set selesai = hasil == 'selesai' %}
+    {% if selesai %}{{ rute_progres(t, 3) }}{% endif %}
+
     <section class="panel-card empty-status-card">
-        <div class="empty-status-icon" aria-hidden="true">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 21s7-4.5 7-10a7 7 0 1 0-14 0c0 5.5 7 10 7 10z"/>
-                <circle cx="12" cy="11" r="2.5"/>
+        <div class="empty-status-icon {% if not selesai %}is-warning{% endif %}" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                {% if selesai %}<polyline points="20 6 9 17 4 12"/>{% else %}<path d="M12 6v7M12 17.5v.01"/>{% endif %}
             </svg>
         </div>
-        <h1>{{ t.status_empty_title }}</h1>
-        <p>{{ t.status_empty_desc }}</p>
+        {% if hasil == 'palsu' %}
+        <h1>{{ t.closed_palsu_title }}</h1>
+        {% if pesan_blokir %}
+        <p>{{ teks_pesan(pesan_blokir) }}</p>
+        <p>{{ t.block_help }}</p>
+        {% endif %}
+        {% elif hasil == 'kedaluwarsa' %}
+        <h1>{{ t.closed_kedaluwarsa_title }}</h1>
+        <p>{{ t.closed_kedaluwarsa_desc }}</p>
         <a href="{{ url_for('halaman_utama') }}" class="btn-primary-pill empty-status-cta">{{ t.btn_create_report }}</a>
+        {% else %}
+        <h1>{{ t.closed_title }}</h1>
+        <p>{{ t.closed_desc }}</p>
+        {% endif %}
+        <a href="{{ url_for('halaman_riwayat') }}" class="{{ 'btn-outline-pill' if hasil == 'kedaluwarsa' else 'btn-primary-pill' }} empty-status-cta">{{ t.btn_see_history }}</a>
+        {% if selesai %}
+        <a href="{{ url_for('halaman_utama') }}" class="btn-outline-pill empty-status-cta">{{ t.btn_back_home }}</a>
+        {% endif %}
     </section>
     {% endif %}
 </div>
+
+{% if laporan %}
+<dialog id="layar-nomor" class="nomor-layar" data-warna="{{ laporan.warna_angkat }}" aria-label="{{ t.number_title }} {{ laporan.nomor_angkat }}">
+    <button type="button" class="nomor-layar-isi" autofocus>
+        <span>{{ t.number_raise }}</span>
+        <strong>{{ laporan.nomor_angkat }}</strong>
+        <span>{{ t.number_close }}</span>
+    </button>
+</dialog>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 {% if laporan %}
+<script>
+    // Layar penuh berisi nomor. Tetap terbuka walau halaman dimuat ulang karena status berubah.
+    (function () {
+        const layar = document.getElementById("layar-nomor");
+        const KUNCI = "sipawang_layar_nomor";
+        const ID = {{ laporan.id|string|tojson }};
+        let kunciLayar = null;
+
+        const simpan = (nilai) => {
+            try {
+                if (nilai) sessionStorage.setItem(KUNCI, nilai);
+                else sessionStorage.removeItem(KUNCI);
+            } catch (err) {}
+        };
+        const jagaLayarMenyala = async () => {
+            try {
+                const kunci = await navigator.wakeLock.request("screen");
+                if (layar.open) kunciLayar = kunci;
+                else kunci.release();
+            } catch (err) {}
+        };
+        const buka = () => {
+            if (!layar.open) layar.showModal();
+            simpan(ID);
+            jagaLayarMenyala();
+        };
+
+        document.getElementById("btn-angkat-nomor").addEventListener("click", buka);
+        layar.addEventListener("click", () => layar.close());
+        layar.addEventListener("close", () => {
+            simpan(null);
+            if (kunciLayar) kunciLayar.release();
+            kunciLayar = null;
+        });
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && layar.open) jagaLayarMenyala();
+        });
+        try {
+            if (sessionStorage.getItem(KUNCI) === ID) buka();
+        } catch (err) {}
+    })();
+</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
 <script>
     if (typeof L !== "undefined") {
         const TXT_STATUS = {{ t|tojson }};
+        const LANG_STATUS = {{ lang|tojson }};
         let userLat = {{ laporan.lat }};
         let userLng = {{ laporan.lng }};
         let pawangLat = {{ laporan.pawang_lat if laporan.pawang_lat is not none else 'null' }};
@@ -282,23 +421,69 @@
         const etaDistEl = document.getElementById("eta-dist-pill");
         const etaMinEl = document.getElementById("eta-min-pill");
         const dlEtaValEl = document.getElementById("dl-eta-val");
+        const statusHudTitle = document.getElementById("status-hud-title");
+        const statusHudSub = document.getElementById("status-hud-sub");
+        const statusHudGmaps = document.getElementById("status-hud-gmaps");
+        const fabStatusGmaps = document.getElementById("fab-status-gmaps");
+        const btnStatusGmaps = document.getElementById("btn-status-gmaps");
+        const btnStatusRecenter = document.getElementById("btn-status-recenter");
 
         const smap = L.map("status-map", {
             zoomControl: false,
             attributionControl: true,
-            scrollWheelZoom: false
+            scrollWheelZoom: true
         }).setView([userLat, userLng], 17);
         smap.attributionControl.setPrefix(false);
         L.control.zoom({ position: "bottomright" }).addTo(smap);
 
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap"
-        }).addTo(smap);
+        if (window.SiPawangMap) {
+            window.SiPawangMap.createBaseTileLayer(smap);
+        } else {
+            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap"
+            }).addTo(smap);
+        }
 
         const routeLayer = L.layerGroup().addTo(smap);
+        let statusRouteBounds = L.latLngBounds([[userLat, userLng]]);
 
-        function dotIcon(kind) {
+        if (btnStatusRecenter) {
+            btnStatusRecenter.addEventListener("click", () => {
+                smap.flyToBounds(statusRouteBounds, { padding: [54, 54], maxZoom: 18, duration: 0.5 });
+            });
+        }
+
+        function syncGmapsLinks(pLat, pLng, uLat, uLng) {
+            if (!window.SiPawangMap) return;
+            const url = window.SiPawangMap.googleMapsDirUrl(pLat, pLng, uLat, uLng);
+            if (statusHudGmaps) statusHudGmaps.href = url;
+            if (fabStatusGmaps) fabStatusGmaps.href = url;
+            if (btnStatusGmaps) btnStatusGmaps.href = url;
+        }
+
+        function updateStatusHud(distM, etaMin, roadName, isReal) {
+            if (!statusHudTitle) return;
+            const fmt = isReal ? TXT_STATUS.map_route_dir_fmt : TXT_STATUS.map_route_direct_fmt;
+            statusHudTitle.textContent = fmt
+                .replace("{d}", Math.max(10, Math.round(distM)))
+                .replace("{m}", Math.max(1, Math.round(etaMin || 1)));
+            if (statusHudSub) {
+                if (roadName) {
+                    statusHudSub.textContent = TXT_STATUS.map_via_fmt.replace("{road}", roadName);
+                } else if (window.SiPawangMap && pawangLat !== null && pawangLng !== null) {
+                    const brg = window.SiPawangMap.bearingDeg(pawangLat, pawangLng, userLat, userLng);
+                    const dir = window.SiPawangMap.compassLabel(brg, LANG_STATUS);
+                    statusHudSub.textContent = TXT_STATUS.map_heading_fmt.replace("{dir}", dir);
+                }
+            }
+        }
+
+        function dotIcon(kind, headingDeg) {
+            if (window.SiPawangMap) {
+                if (kind === "is-user") return window.SiPawangMap.createUserPinIcon(false);
+                return window.SiPawangMap.createHandlerPinIcon(kind, headingDeg || 0);
+            }
             return L.divIcon({
                 className: "map-dot-wrap",
                 html: `<span class="map-dot ${kind}"></span>`,
@@ -308,6 +493,9 @@
         }
 
         function jarakMeterDuaTitik(lat1, lng1, lat2, lng2) {
+            if (window.SiPawangMap) {
+                return window.SiPawangMap.distanceMeters(lat1, lng1, lat2, lng2);
+            }
             const R = 6371000;
             const rLat1 = (lat1 * Math.PI) / 180;
             const rLat2 = (lat2 * Math.PI) / 180;
@@ -318,144 +506,32 @@
         }
 
         function buatJalurHalus(fromLat, fromLng, toLat, toLng) {
-            const dLat = toLat - fromLat;
-            const dLng = toLng - fromLng;
-            const len = Math.hypot(dLat, dLng);
-            if (len < 0.00015) return [[fromLat, fromLng], [toLat, toLng]];
-            const perpLat = -dLng / len;
-            const perpLng = dLat / len;
-            const arc = Math.min(len * 0.14, 0.00035);
-            const pts = [];
-            const steps = 12;
-            for (let i = 0; i <= steps; i++) {
-                const t = i / steps;
-                const bend = Math.sin(t * Math.PI) * arc;
-                pts.push([fromLat + dLat * t + perpLat * bend, fromLng + dLng * t + perpLng * bend]);
-            }
-            return pts;
+            return window.SiPawangMap
+                ? window.SiPawangMap.smoothArc(fromLat, fromLng, toLat, toLng)
+                : [[fromLat, fromLng], [toLat, toLng]];
         }
 
         async function ambilRuteJalanKaki(fromLat, fromLng, toLat, toLng, haversineDist) {
-            const fallback = {
+            if (window.SiPawangMap) {
+                return window.SiPawangMap.fetchWalkingRoute(fromLat, fromLng, toLat, toLng, haversineDist);
+            }
+            return {
                 coords: buatJalurHalus(fromLat, fromLng, toLat, toLng),
                 connectors: [],
                 distance: Math.round(haversineDist),
+                roadName: "",
                 isRealRoute: false
             };
-            if (haversineDist < 40) return fallback;
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 3500);
-            try {
-                const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
-                const resp = await fetch(url, { signal: controller.signal });
-                clearTimeout(timeoutId);
-                if (!resp.ok) return fallback;
-                const json = await resp.json();
-                const route = json && json.routes && json.routes[0];
-                const rawCoords = route && route.geometry && route.geometry.coordinates;
-                const routeDist = Number(route && route.distance);
-                if (
-                    !Array.isArray(rawCoords) ||
-                    rawCoords.length < 2 ||
-                    !Number.isFinite(routeDist) ||
-                    routeDist < haversineDist * 0.75 ||
-                    routeDist > Math.max(haversineDist * 3.5, 450)
-                ) {
-                    return fallback;
-                }
-                const coords = rawCoords.map(([lng, lat]) => [lat, lng]);
-                const connectors = [];
-                if (jarakMeterDuaTitik(fromLat, fromLng, coords[0][0], coords[0][1]) > 10) {
-                    connectors.push([[fromLat, fromLng], coords[0]]);
-                } else {
-                    coords[0] = [fromLat, fromLng];
-                }
-                const lastIdx = coords.length - 1;
-                if (jarakMeterDuaTitik(toLat, toLng, coords[lastIdx][0], coords[lastIdx][1]) > 10) {
-                    connectors.push([coords[lastIdx], [toLat, toLng]]);
-                } else {
-                    coords[lastIdx] = [toLat, toLng];
-                }
-                return { coords, connectors, distance: Math.round(routeDist), isRealRoute: true };
-            } catch (err) {
-                clearTimeout(timeoutId);
-                return fallback;
-            }
-        }
-
-        function animasiGarisMasuk(poly, durasiMs = 650) {
-            if (!poly || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-            const path = poly.getElement && poly.getElement();
-            if (!path || typeof path.getTotalLength !== "function") return;
-            const totalLen = path.getTotalLength();
-            if (!totalLen || !Number.isFinite(totalLen)) return;
-            path.style.strokeDasharray = `${totalLen} ${totalLen}`;
-            path.style.strokeDashoffset = `${totalLen}`;
-            const start = performance.now();
-            const step = (now) => {
-                const raw = Math.min(1, (now - start) / durasiMs);
-                const eased = 1 - Math.pow(1 - raw, 3);
-                path.style.strokeDashoffset = `${totalLen * (1 - eased)}`;
-                if (raw < 1) {
-                    requestAnimationFrame(step);
-                } else {
-                    path.style.strokeDasharray = "";
-                    path.style.strokeDashoffset = "";
-                }
-            };
-            requestAnimationFrame(step);
         }
 
         function gambarRuteBiru(layer, coords, opts = {}) {
-            if (!layer || !Array.isArray(coords) || coords.length < 2) return;
-            if (opts.faded) {
-                L.polyline(coords, {
-                    color: "#93c5fd",
-                    weight: 5,
-                    opacity: 0.6,
-                    lineCap: "round",
-                    lineJoin: "round"
-                }).addTo(layer);
-                return;
-            }
-            if (Array.isArray(opts.connectors)) {
-                opts.connectors.forEach((seg) => {
-                    L.polyline(seg, {
-                        color: "#2563eb",
-                        weight: 2.5,
-                        dashArray: "4 6",
-                        opacity: 0.75,
-                        lineCap: "round"
-                    }).addTo(layer);
+            if (window.SiPawangMap) {
+                window.SiPawangMap.drawGojekRoute(layer, coords, {
+                    color: "#2563eb",
+                    flowColor: "#93c5fd",
+                    fadedColor: "#93c5fd",
+                    ...opts
                 });
-            }
-            const casing = L.polyline(coords, {
-                color: "#ffffff",
-                weight: 9,
-                opacity: 0.92,
-                lineCap: "round",
-                lineJoin: "round"
-            }).addTo(layer);
-            const core = L.polyline(coords, {
-                color: "#2563eb",
-                weight: 5,
-                opacity: 0.96,
-                lineCap: "round",
-                lineJoin: "round"
-            }).addTo(layer);
-            if (opts.drawIn) {
-                animasiGarisMasuk(casing, 650);
-                animasiGarisMasuk(core, 650);
-            }
-            if (opts.animated) {
-                L.polyline(coords, {
-                    className: "route-flow-line",
-                    color: "#93c5fd",
-                    weight: 3,
-                    dashArray: "8 14",
-                    opacity: 0.9,
-                    lineCap: "round"
-                }).addTo(layer);
             }
         }
 
@@ -521,11 +597,14 @@
 
         if (pawangLat !== null && pawangLng !== null) {
             const namaSingkat = pawangNama.split(" ").slice(0, 2).join(" ");
-            const pawangMarker = L.marker([pawangLat, pawangLng], { icon: dotIcon("is-nearest"), zIndexOffset: 400 })
-                .bindTooltip(namaSingkat, {
+            const initBearing = window.SiPawangMap
+                ? window.SiPawangMap.bearingDeg(pawangLat, pawangLng, userLat, userLng)
+                : 0;
+            const pawangMarker = L.marker([pawangLat, pawangLng], { icon: dotIcon("is-nearest", initBearing), zIndexOffset: 400 })
+                .bindTooltip(window.SiPawangMap.textLabel(namaSingkat), {
                     permanent: true,
                     direction: "top",
-                    offset: [0, -14],
+                    offset: [0, -16],
                     className: "map-label is-nearest"
                 })
                 .addTo(smap);
@@ -534,6 +613,7 @@
                 coords: buatJalurHalus(pawangLat, pawangLng, userLat, userLng),
                 connectors: [],
                 distance: Math.round(jarakAwal),
+                roadName: "",
                 isRealRoute: false
             };
 
@@ -541,9 +621,11 @@
             let aheadCasing = null;
             let aheadCore = null;
             let aheadFlow = null;
+            let chevronLayer = null;
             let lastDistText = "";
             let lastMinText = "";
             let lastEtaText = "";
+            let lastChevronUpdate = 0;
 
             const ensureMovingLayers = () => {
                 if (trailLine) return;
@@ -564,7 +646,7 @@
                 }).addTo(routeLayer);
                 aheadCore = L.polyline([], {
                     color: "#2563eb",
-                    weight: 5,
+                    weight: 5.5,
                     opacity: 0.96,
                     lineCap: "round",
                     lineJoin: "round"
@@ -577,6 +659,7 @@
                     opacity: 0.9,
                     lineCap: "round"
                 }).addTo(routeLayer);
+                chevronLayer = L.layerGroup().addTo(routeLayer);
             };
 
             const updateMovingFrame = () => {
@@ -591,6 +674,21 @@
                 aheadFlow.setLatLngs(aheadPts);
                 if (split.pos) {
                     pawangMarker.setLatLng(split.pos);
+                    if (window.SiPawangMap && aheadPts.length >= 2) {
+                        const brg = window.SiPawangMap.bearingDeg(
+                            aheadPts[0][0],
+                            aheadPts[0][1],
+                            aheadPts[1][0],
+                            aheadPts[1][1]
+                        );
+                        window.SiPawangMap.updateHandlerHeading(pawangMarker, brg);
+                    }
+                }
+                const nowMs = Date.now();
+                if (chevronLayer && window.SiPawangMap && nowMs - lastChevronUpdate > 900) {
+                    lastChevronUpdate = nowMs;
+                    chevronLayer.clearLayers();
+                    window.SiPawangMap.addDirectionChevrons(chevronLayer, aheadPts, "#2563eb");
                 }
 
                 const sisaDetik = Math.max(0, etaDetikTotal - berlaluSekarang);
@@ -615,6 +713,7 @@
                     if (dlEtaValEl) dlEtaValEl.textContent = teksEta;
                     lastEtaText = teksEta;
                 }
+                updateStatusHud(sisaJarak, Math.max(1, sisaMenit), activeRoute.roadName, activeRoute.isRealRoute);
             };
 
             const renderRouteState = (withDrawIn = false) => {
@@ -627,9 +726,20 @@
                         drawIn: withDrawIn,
                         connectors: activeRoute.connectors
                     });
+                    if (window.SiPawangMap && activeRoute.coords.length >= 2) {
+                        const brg = window.SiPawangMap.bearingDeg(
+                            activeRoute.coords[0][0],
+                            activeRoute.coords[0][1],
+                            activeRoute.coords[1][0],
+                            activeRoute.coords[1][1]
+                        );
+                        window.SiPawangMap.updateHandlerHeading(pawangMarker, brg);
+                    }
                     if (etaDistEl && activeRoute.isRealRoute && !pawangGpsLive) {
                         etaDistEl.textContent = `${activeRoute.distance} m`;
                     }
+                    const etaDisp = etaMenitAwal || Math.max(1, Math.ceil((activeRoute.distance || 0) / 80));
+                    updateStatusHud(activeRoute.distance, etaDisp, activeRoute.roadName, activeRoute.isRealRoute);
                 }
             };
 
@@ -646,9 +756,16 @@
                 const moved = jarakMeterDuaTitik(pawangLat, pawangLng, newLat, newLng);
                 pawangLat = newLat;
                 pawangLng = newLng;
+                syncGmapsLinks(pawangLat, pawangLng, userLat, userLng);
 
                 if (pawangGpsLive) {
                     pawangMarker.setLatLng([newLat, newLng]);
+                    if (window.SiPawangMap) {
+                        window.SiPawangMap.updateHandlerHeading(
+                            pawangMarker,
+                            window.SiPawangMap.bearingDeg(newLat, newLng, userLat, userLng)
+                        );
+                    }
                     const jarakLive = d.jarak_pawang != null
                         ? Math.round(Number(d.jarak_pawang))
                         : Math.round(jarakMeterDuaTitik(newLat, newLng, userLat, userLng));
@@ -666,6 +783,7 @@
                         if (etaMainEl) etaMainEl.textContent = teksEta;
                         if (dlEtaValEl) dlEtaValEl.textContent = teksEta;
                     }
+                    updateStatusHud(jarakLive, Math.max(1, etaSisa || 1), activeRoute.roadName, activeRoute.isRealRoute);
 
                     const movedFromRoute = jarakMeterDuaTitik(lastLiveRouteLat, lastLiveRouteLng, newLat, newLng);
                     if (d.force_route || moved >= 3 || movedFromRoute >= 8) {
@@ -675,6 +793,7 @@
                             coords: buatJalurHalus(newLat, newLng, userLat, userLng),
                             connectors: [],
                             distance: jarakLive,
+                            roadName: "",
                             isRealRoute: false
                         };
                         renderRouteState(false);
@@ -687,9 +806,10 @@
                 }
             };
 
+            syncGmapsLinks(pawangLat, pawangLng, userLat, userLng);
             renderRouteState(true);
-            const bounds = L.latLngBounds([[userLat, userLng], [pawangLat, pawangLng]]);
-            smap.fitBounds(bounds, { padding: [48, 48], maxZoom: 18 });
+            statusRouteBounds = L.latLngBounds([[userLat, userLng], [pawangLat, pawangLng]]);
+            smap.fitBounds(statusRouteBounds, { padding: [54, 54], maxZoom: 18 });
 
             ambilRuteJalanKaki(pawangLat, pawangLng, userLat, userLng, jarakAwal).then((realRoute) => {
                 if (!realRoute || !realRoute.coords || realRoute.coords.length < 2) return;
@@ -699,8 +819,9 @@
                     const b = L.latLngBounds(realRoute.coords);
                     b.extend([userLat, userLng]);
                     b.extend([pawangLat, pawangLng]);
+                    statusRouteBounds = b;
                     smap.flyToBounds(b, {
-                        padding: [48, 48],
+                        padding: [54, 54],
                         maxZoom: 18,
                         duration: 0.75,
                         easeLinearity: 0.25
@@ -726,6 +847,7 @@
 <script>
     const statusAwal = {{ laporan.status|tojson }};
     const pawangAwal = {{ laporan.id_pawang|tojson }};
+    const bolehGantiAwal = {{ laporan.boleh_ganti_pawang|tojson }};
     const csrfStatusTok = {{ csrf_token|tojson }};
     let kanalSyncStatus = null;
     try {
@@ -756,7 +878,7 @@
             });
             if (!resp.ok) return;
             const d = await resp.json();
-            if (d.status !== statusAwal || d.id_pawang !== pawangAwal) {
+            if (d.status !== statusAwal || d.id_pawang !== pawangAwal || d.boleh_ganti_pawang !== bolehGantiAwal) {
                 clearInterval(timerStatus);
                 window.location.reload();
                 return;
@@ -783,7 +905,9 @@
         }
     });
 
-    // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user
+    {% if not laporan.lokasi_manual %}
+    // Live-tracking posisi pelapor agar petugas bisa memantau pergerakan user.
+    // Titik simulasi/pin manual tidak ditimpa GPS asli.
     (function initPelaporLiveGps() {
         if (!navigator.geolocation) return;
         const csrfTok = {{ csrf_token|tojson }};
@@ -813,9 +937,6 @@
             lastLat = lat;
             lastLng = lng;
             lastMs = now;
-            if (typeof window._updateUserLive === "function") {
-                window._updateUserLive(lat, lng);
-            }
             try {
                 const resp = await fetch(urlUpdate, {
                     method: "POST",
@@ -827,6 +948,9 @@
                     body: JSON.stringify({ lat, lng, csrf_token: csrfTok })
                 });
                 if (resp.ok) {
+                    if (typeof window._updateUserLive === "function") {
+                        window._updateUserLive(lat, lng);
+                    }
                     if (liveNote) liveNote.hidden = false;
                     siarkanSyncStatus();
                 }
@@ -839,6 +963,7 @@
             { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
         );
     })();
+    {% endif %}
 </script>
 {% endif %}
 {% endif %}

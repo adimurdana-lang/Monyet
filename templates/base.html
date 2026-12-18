@@ -1,4 +1,4 @@
-{% from "_macros.html" import visitor_nav %}
+{% from "_macros.html" import visitor_nav, pesan_kilat %}
 <!DOCTYPE html>
 <html lang="{{ lang }}">
 <head>
@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{% block title %}SiPawang Bali{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg', v='2') }}">
+    {% set is_halaman_petugas = request.endpoint in ('login_pawang', 'dashboard_pawang') %}
+    <link rel="manifest" href="{{ url_for('manifest_aplikasi', peran='petugas' if is_halaman_petugas else 'pengunjung') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+    <meta name="apple-mobile-web-app-title" content="{{ 'Pawang' if is_halaman_petugas else 'SiPawang' }}">
+    <meta name="theme-color" content="#0f766e">
     <script>
         (function () {
             try {
@@ -23,31 +28,35 @@
 </head>
 <body>
     {% set is_login_page = request.endpoint == 'login_pawang' %}
-    {% set is_halaman_petugas = request.endpoint in ('login_pawang', 'dashboard_pawang') %}
+    {# Selama laporan aktif, pengunjung tetap di satu halaman: tanpa navigasi. #}
+    {% set pakai_nav = not is_halaman_petugas and not ada_laporan_aktif %}
     <div class="app-shell">
         {% block topbar %}{% endblock %}
 
-        <main class="page-main {% if is_halaman_petugas %}no-float-nav{% endif %} {% if is_login_page %}is-login-page{% endif %}">
+        <main class="page-main {% if not pakai_nav %}no-float-nav{% endif %} {% if is_login_page %}is-login-page{% endif %}">
             {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    <div class="page-container">
-                        <div class="toast-stack">
-                            {% for category, message in messages %}
-                                <div class="toast-pill toast-{{ category }}" role="alert">
-                                    <i class="toast-dot" aria-hidden="true"></i>
-                                    <span>{{ message }}</span>
-                                </div>
-                            {% endfor %}
-                        </div>
+                {% set perlu_dibaca = messages|rejectattr(0, 'equalto', 'sukses')|list %}
+                {% if perlu_dibaca %}
+                    <div class="page-container {% block lebar_pesan %}{% endblock %}">
+                        {% for kategori, pesan in perlu_dibaca %}
+                            <div class="flash-note is-{{ kategori }}" role="alert">
+                                <i class="flash-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v7M12 17.5v.01"/></svg></i>
+                                <span>{{ teks_pesan(pesan) }}</span>
+                            </div>
+                        {% endfor %}
                     </div>
+                {% endif %}
+                {% set sukses = messages|selectattr(0, 'equalto', 'sukses')|map(attribute=1)|list %}
+                {% if sukses %}
+                    {{ pesan_kilat(sukses, t, teks_pesan, pakai_nav) }}
                 {% endif %}
             {% endwith %}
 
             {% block content %}{% endblock %}
         </main>
 
-        {% if not is_halaman_petugas %}
-            {{ visitor_nav(t, ada_laporan_aktif, request.endpoint) }}
+        {% if pakai_nav %}
+            {{ visitor_nav(t, request.endpoint) }}
         {% endif %}
     </div>
 
@@ -87,7 +96,44 @@
                 try {
                     localStorage.setItem("sipawang_theme", next);
                 } catch (err) {}
+                window.dispatchEvent(new CustomEvent("sipawang:themechange", { detail: { theme: next } }));
             };
+
+            if ("serviceWorker" in navigator) {
+                navigator.serviceWorker.register("{{ url_for('service_worker') }}").catch(() => {});
+            }
+
+            // Tombol "Pasang aplikasi" baru muncul jika browser memang bisa memasangnya.
+            const tombolPasang = document.getElementById("btn-pasang");
+            if (tombolPasang) {
+                let tawaran = null;
+                window.addEventListener("beforeinstallprompt", (e) => {
+                    e.preventDefault();
+                    tawaran = e;
+                    tombolPasang.hidden = false;
+                });
+                tombolPasang.addEventListener("click", () => {
+                    tombolPasang.hidden = true;
+                    tawaran.prompt();
+                });
+            }
+
+            // Pesan sukses hilang setelah 5 detik, kecuali sedang disentuh/difokus.
+            document.querySelectorAll(".flash-chip").forEach((chip) => {
+                let timer;
+                const tutup = () => {
+                    chip.classList.add("is-leaving");
+                    setTimeout(() => chip.remove(), 200);
+                };
+                const mulai = () => { timer = setTimeout(tutup, 5000); };
+                const tahan = () => clearTimeout(timer);
+                chip.querySelector(".flash-close").addEventListener("click", tutup);
+                chip.addEventListener("mouseenter", tahan);
+                chip.addEventListener("mouseleave", mulai);
+                chip.addEventListener("focusin", tahan);
+                chip.addEventListener("focusout", mulai);
+                mulai();
+            });
 
             const lightbox = document.getElementById("photo-lightbox");
             const lightboxImg = document.getElementById("lightbox-img");

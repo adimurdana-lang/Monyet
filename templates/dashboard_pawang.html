@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import brand_logo, lang_btn, theme_btn %}
+{% from "_macros.html" import brand_logo, lang_btn, theme_btn, nomor_angkat %}
 {% block title %}{{ t.dash_title }} {{ pawang.nama }}: SiPawang Bali{% endblock %}
 
 {% block head_extra %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 {% endblock %}
+
+{% block lebar_pesan %}is-wide{% endblock %}
 
 {% block topbar %}
 <header class="site-header">
@@ -43,7 +45,7 @@
                 <span class="bar-pill-mini">{{ pawang.area_tugas|title }}</span>
             </div>
 
-            <div class="segment-bar duty-segment">
+            <div class="segment-bar">
                 <form action="{{ url_for('ubah_status_diri_pawang') }}" method="POST" class="seg-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="status" value="tersedia">
@@ -75,6 +77,15 @@
                 </div>
             </div>
 
+            <div class="notif-baris" id="notif-baris">
+                <div class="notif-isi">
+                    <strong>{{ t.notif_title }}</strong>
+                    <p id="notif-ket" aria-live="polite"></p>
+                </div>
+                <button type="button" id="btn-notif" class="btn-gps-mini" hidden></button>
+            </div>
+            <button type="button" id="btn-pasang" class="btn-outline-pill tombol-pasang" hidden>{{ t.btn_install }}</button>
+
             <div class="location-controls pawang-loc-controls">
                 <button type="button" id="btn-pawang-gps" class="btn-gps-primary">
                     <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -84,7 +95,7 @@
                 </button>
 
                 <div class="location-select-wrap">
-                    <select id="select-lokasi-pawang" class="form-select" aria-label="{{ t.loc_group_aria }}">
+                    <select id="select-lokasi-pawang" class="form-select" data-selalu-kirim aria-label="{{ t.loc_group_aria }}">
                         <option value="">{{ t.ph_select_loc }}</option>
                         <optgroup label="{{ t.loc_group_duty_post }}">
                             <option
@@ -175,7 +186,35 @@
             </div>
             <span class="mono-tag" id="pawang-live-badge">{{ t.auto_tag }}</span>
         </div>
-        <div id="pawang-live-map" class="pawang-live-map"></div>
+        <div class="pawang-live-map-wrap">
+            <div id="pawang-live-map" class="pawang-live-map"></div>
+            <div class="map-fab-stack">
+                <button type="button" id="btn-pawang-recenter" class="fab-circle" aria-label="{{ t.map_recenter_aria }}" title="{{ t.map_recenter_aria }}" hidden>
+                    <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"/>
+                        <polyline points="9 21 3 21 3 15"/>
+                        <line x1="21" y1="3" x2="14" y2="10"/>
+                        <line x1="3" y1="21" x2="10" y2="14"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="map-route-hud" id="pawang-route-hud" hidden>
+                <div class="hud-left">
+                    <span class="hud-mode-icon" aria-hidden="true">
+                        <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+                        </svg>
+                    </span>
+                    <div class="hud-copy">
+                        <strong id="pawang-hud-title">-</strong>
+                        <span id="pawang-hud-sub">-</span>
+                    </div>
+                </div>
+                <a id="pawang-hud-gmaps" href="#" target="_blank" rel="noopener noreferrer" class="hud-dir-btn">
+                    <span>{{ t.map_nav_gmaps }}</span>
+                </a>
+            </div>
+        </div>
         <div class="pawang-live-legend" id="pawang-live-legend">
             <span class="legend-pill">
                 <i class="legend-dot is-pawang" aria-hidden="true"></i>
@@ -201,7 +240,8 @@
                 {% for item in daftar_laporan %}
                     <article class="call-card" data-lap-id="{{ item.id }}" data-lap-lat="{{ item.lat }}" data-lap-lng="{{ item.lng }}">
                         <div class="call-top">
-                            <div>
+                            {{ nomor_angkat(item) }}
+                            <div class="call-judul">
                                 <span class="mono-tag">#{{ item.id }} · {{ item.created_at.replace('T', ' ') }}</span>
                                 <h3>{{ opt_label(item.jenis_barang) }}</h3>
                             </div>
@@ -210,6 +250,7 @@
 
                         <div class="call-pills">
                             <span class="mini-pill is-status-{{ item.status }}">{{ label_status.get(item.status, item.status) }}</span>
+                            <span class="mini-pill">{{ t.number_screen_fmt.replace('{warna}', opt_label(item.warna_angkat)|lower).replace('{n}', item.nomor_angkat|string) }}</span>
                             <span class="mini-pill">{{ t.dl_reporter }}: {{ item.nama_pelapor or 'Pengunjung' }}</span>
                             {% if item.status == 'menunggu' %}
                                 {% if item.id_pawang == pawang.id %}
@@ -298,7 +339,13 @@
                             {% endif %}
 
                             {% set kunci_laporan_lain = sedang_bertugas and item.status == 'menunggu' %}
-                            <form action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}" method="POST" class="inline-form">
+                            {% set done_desc = t.done_modal_desc_fmt.replace('{id}', item.id|string) %}
+                            <form
+                                action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
+                                method="POST"
+                                class="inline-form"
+                                onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.done_modal_title|tojson }}, desc: {{ done_desc|tojson }}, confirmLabel: {{ t.done_modal_yes|tojson }} });'
+                            >
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="aksi" value="selesai">
                                 <button
@@ -315,7 +362,7 @@
                                 action="{{ url_for('aksi_laporan_pawang', laporan_id=item.id) }}"
                                 method="POST"
                                 class="inline-form"
-                                onsubmit="return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });"
+                                onsubmit='return konfirmasiSubmitForm(this, { title: {{ t.fake_modal_title|tojson }}, desc: {{ fake_desc|tojson }}, confirmLabel: {{ t.fake_modal_yes|tojson }}, danger: true });'
                             >
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="aksi" value="palsu">
@@ -414,7 +461,7 @@
                     <div class="block-card">
                         <div>
                             <strong class="mono-tag-dark">{% if b.perangkat_id %}{{ t.device_prefix }} {{ b.perangkat_id[:8] }}{% else %}{{ t.network_prefix }} {{ b.ip_address }}{% endif %}</strong>
-                            <span class="block-meta">{{ b.alasan }}</span>
+                            <span class="block-meta">{{ teks_pesan(b.alasan) }}</span>
                             <span class="block-meta">{{ t.until_prefix }} {{ b.blocked_until.replace('T', ' ') }}</span>
                         </div>
                         <form action="{{ url_for('hapus_blokir_pawang', blokir_id=b.id) }}" method="POST">
@@ -441,9 +488,12 @@
             <span class="dist-black-pill" id="incoming-dist">0 m</span>
         </div>
 
-        <div>
-            <h2 id="incoming-title" class="modal-title">{{ t.inc_badge_new }}</h2>
-            <p id="incoming-sub" class="modal-desc"></p>
+        <div class="incoming-nomor">
+            <span id="incoming-nomor" class="nomor-angkat"></span>
+            <div>
+                <h2 id="incoming-title" class="modal-title">{{ t.inc_badge_new }}</h2>
+                <p id="incoming-sub" class="modal-desc"></p>
+            </div>
         </div>
 
         <dl class="modal-summary">
@@ -478,8 +528,26 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
+    window.NOTIF_PAWANG = {
+        kunci: {{ kunci_notif|tojson }},
+        url: {{ url_for('api_notifikasi_pawang')|tojson }},
+        csrf: {{ csrf_token|tojson }},
+        teks: {
+            btn_nyalakan: {{ t.notif_on|tojson }},
+            btn_matikan: {{ t.notif_off|tojson }},
+            {% for k in ('mati', 'nyala', 'ditolak', 'iphone', 'tidak_didukung', 'gagal') %}
+            {{ k }}: {{ t['notif_st_' ~ k]|tojson }},
+            {% endfor %}
+        },
+    };
+</script>
+<script src="{{ url_for('static', filename='js/notif-pawang.js', v=asset_v) }}"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{{ url_for('static', filename='js/map-gojek.js', v=asset_v) }}"></script>
+<script src="{{ url_for('static', filename='js/custom-select.js', v=asset_v) }}"></script>
+<script>
+    const LANG_DASH = {{ lang|tojson }};
     const TXT = {
         inc_badge_me: {{ t.inc_badge_me|tojson }},
         inc_badge_new: {{ t.inc_badge_new|tojson }},
@@ -499,7 +567,11 @@
         vib_ready: {{ t.vib_ready|tojson }},
         loc_group_duty_post: {{ t.loc_group_duty_post|tojson }},
         gps_pawang_sim_fmt: {{ t.gps_pawang_sim_fmt|tojson }},
-        gps_pawang_sim_pin: {{ t.gps_pawang_sim_pin|tojson }}
+        gps_pawang_sim_pin: {{ t.gps_pawang_sim_pin|tojson }},
+        map_route_dir_fmt: {{ t.map_route_dir_fmt|tojson }},
+        map_route_direct_fmt: {{ t.map_route_direct_fmt|tojson }},
+        map_heading_fmt: {{ t.map_heading_fmt|tojson }},
+        map_via_fmt: {{ t.map_via_fmt|tojson }}
     };
     const csrfTokenDash = {{ csrf_token|tojson }};
     const apiLokasiPawangUrl = {{ url_for('api_update_lokasi_pawang')|tojson }};
@@ -540,6 +612,7 @@
     const incomingDist = document.getElementById("incoming-dist");
     const incomingTitle = document.getElementById("incoming-title");
     const incomingSub = document.getElementById("incoming-sub");
+    const incomingNomor = document.getElementById("incoming-nomor");
     const incomingPelapor = document.getElementById("incoming-pelapor");
     const incomingBarang = document.getElementById("incoming-barang");
     const incomingPakaian = document.getElementById("incoming-pakaian");
@@ -662,6 +735,8 @@
         incomingDist.textContent = task.eta_menit
             ? `${task.jarak_meter} m · ${TXT.eta_min_short_fmt.replace("{m}", task.eta_menit)}`
             : `${task.jarak_meter} m`;
+        incomingNomor.textContent = task.nomor_angkat;
+        incomingNomor.dataset.warna = task.warna_angkat;
         incomingTitle.textContent = TXT.inc_title_fmt.replace("{id}", task.id);
         incomingSub.textContent = TXT.inc_sub_fmt.replace("{time}", task.created_at);
         if (incomingPelapor) incomingPelapor.textContent = task.nama_pelapor || "Pengunjung";
@@ -745,159 +820,7 @@
         let lastSentLng = null;
         let lastSentMs = 0;
         let watchId = null;
-        let customSelectRef = null;
         window._modeSimulasiPawang = false;
-
-        function refreshCustomSelectPawang() {
-            if (!customSelectRef || !selectLokasi) return;
-            const { wrap, valueEl, menu } = customSelectRef;
-            const selectedOpt = selectLokasi.options[selectLokasi.selectedIndex];
-            const hasVal = Boolean(selectLokasi.value);
-            wrap.classList.toggle("is-placeholder", !hasVal);
-            valueEl.textContent = selectedOpt ? selectedOpt.textContent : "";
-            menu.querySelectorAll(".cselect-option").forEach((btn) => {
-                const isSel = btn.dataset.value === selectLokasi.value;
-                btn.classList.toggle("is-selected", isSel);
-                btn.setAttribute("aria-selected", String(isSel));
-            });
-        }
-
-        function initCustomSelectPawang() {
-            if (!selectLokasi) return;
-            const wrap = document.createElement("div");
-            wrap.className = "cselect";
-            selectLokasi.parentNode.insertBefore(wrap, selectLokasi);
-            wrap.appendChild(selectLokasi);
-            selectLokasi.classList.add("cselect-native");
-            selectLokasi.setAttribute("tabindex", "-1");
-            selectLokasi.setAttribute("aria-hidden", "true");
-
-            const trigger = document.createElement("button");
-            trigger.type = "button";
-            trigger.className = "cselect-trigger";
-            trigger.setAttribute("aria-haspopup", "listbox");
-            trigger.setAttribute("aria-expanded", "false");
-            if (selectLokasi.getAttribute("aria-label")) {
-                trigger.setAttribute("aria-label", selectLokasi.getAttribute("aria-label"));
-            }
-
-            const triggerMain = document.createElement("span");
-            triggerMain.className = "cselect-trigger-main";
-            const valueEl = document.createElement("span");
-            valueEl.className = "cselect-value";
-            triggerMain.appendChild(valueEl);
-
-            const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            chev.setAttribute("viewBox", "0 0 24 24");
-            chev.setAttribute("fill", "none");
-            chev.setAttribute("stroke", "currentColor");
-            chev.setAttribute("stroke-width", "2");
-            chev.setAttribute("stroke-linecap", "round");
-            chev.setAttribute("stroke-linejoin", "round");
-            chev.setAttribute("aria-hidden", "true");
-            chev.classList.add("cselect-chevron");
-            const chevPoly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-            chevPoly.setAttribute("points", "6 9 12 15 18 9");
-            chev.appendChild(chevPoly);
-
-            trigger.appendChild(triggerMain);
-            trigger.appendChild(chev);
-
-            const menu = document.createElement("div");
-            menu.className = "cselect-menu";
-            menu.setAttribute("role", "listbox");
-            menu.setAttribute("aria-hidden", "true");
-
-            const closeMenu = () => {
-                wrap.classList.remove("is-open", "open-up");
-                trigger.setAttribute("aria-expanded", "false");
-                menu.setAttribute("aria-hidden", "true");
-            };
-
-            const appendOpt = (opt) => {
-                if (!opt.value) return;
-                const btn = document.createElement("button");
-                btn.type = "button";
-                btn.className = "cselect-option";
-                btn.setAttribute("role", "option");
-                btn.dataset.value = opt.value;
-                btn.setAttribute("aria-selected", String(opt.value === selectLokasi.value));
-
-                const lblWrap = document.createElement("span");
-                lblWrap.className = "cselect-option-label";
-                const txt = document.createElement("span");
-                txt.textContent = opt.textContent;
-                lblWrap.appendChild(txt);
-
-                const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                check.setAttribute("viewBox", "0 0 24 24");
-                check.setAttribute("fill", "none");
-                check.setAttribute("stroke", "currentColor");
-                check.setAttribute("stroke-width", "2.4");
-                check.setAttribute("stroke-linecap", "round");
-                check.setAttribute("stroke-linejoin", "round");
-                check.setAttribute("aria-hidden", "true");
-                check.classList.add("cselect-check");
-                const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-                poly.setAttribute("points", "20 6 9 17 4 12");
-                check.appendChild(poly);
-
-                btn.appendChild(lblWrap);
-                btn.appendChild(check);
-                btn.addEventListener("click", () => {
-                    selectLokasi.value = opt.value;
-                    refreshCustomSelectPawang();
-                    closeMenu();
-                    trigger.focus();
-                    selectLokasi.dispatchEvent(new Event("change", { bubbles: true }));
-                });
-                menu.appendChild(btn);
-            };
-
-            Array.from(selectLokasi.children).forEach((child) => {
-                if (child.tagName === "OPTGROUP") {
-                    const grp = document.createElement("div");
-                    grp.className = "cselect-group-label";
-                    grp.textContent = child.label;
-                    menu.appendChild(grp);
-                    Array.from(child.children).forEach((opt) => {
-                        if (opt.tagName === "OPTION") appendOpt(opt);
-                    });
-                } else if (child.tagName === "OPTION") {
-                    appendOpt(child);
-                }
-            });
-
-            wrap.appendChild(trigger);
-            wrap.appendChild(menu);
-            customSelectRef = { wrap, trigger, valueEl, menu };
-            refreshCustomSelectPawang();
-
-            trigger.addEventListener("click", (e) => {
-                e.stopPropagation();
-                if (wrap.classList.contains("is-open")) {
-                    closeMenu();
-                    return;
-                }
-                const rect = trigger.getBoundingClientRect();
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const spaceAbove = rect.top;
-                wrap.classList.toggle("open-up", spaceBelow < 240 && spaceAbove > spaceBelow);
-                wrap.classList.add("is-open");
-                trigger.setAttribute("aria-expanded", "true");
-                menu.setAttribute("aria-hidden", "false");
-            });
-
-            document.addEventListener("click", (e) => {
-                if (!wrap.contains(e.target)) closeMenu();
-            });
-            document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape" && wrap.classList.contains("is-open")) {
-                    closeMenu();
-                    trigger.focus();
-                }
-            });
-        }
 
         function jarakMeter(lat1, lng1, lat2, lng2) {
             const R = 6371000;
@@ -1034,7 +957,7 @@
 
         window._terapkanSimulasiPawang = terapkanSimulasiPawang;
 
-        initCustomSelectPawang();
+        initCustomSelects();
 
         if (selectLokasi) {
             selectLokasi.addEventListener("change", () => {
@@ -1058,7 +981,7 @@
                 } catch (err) {}
                 if (selectLokasi) {
                     selectLokasi.value = "";
-                    refreshCustomSelectPawang();
+                    refreshCustomSelect(selectLokasi);
                 }
                 mulaiWatch();
             });
@@ -1079,7 +1002,7 @@
                 const ada = Array.from(selectLokasi.options).some((o) => o.value === simTersimpan.key);
                 if (ada) {
                     selectLokasi.value = simTersimpan.key;
-                    refreshCustomSelectPawang();
+                    refreshCustomSelect(selectLokasi);
                 }
             }
             setTimeout(() => {
@@ -1103,24 +1026,46 @@
         const mapEl = document.getElementById("pawang-live-map");
         const liveSub = document.getElementById("pawang-live-sub");
         const liveTabs = document.getElementById("pawang-live-tabs");
+        const pawangHud = document.getElementById("pawang-route-hud");
+        const pawangHudTitle = document.getElementById("pawang-hud-title");
+        const pawangHudSub = document.getElementById("pawang-hud-sub");
+        const pawangHudGmaps = document.getElementById("pawang-hud-gmaps");
+        const btnPawangRecenter = document.getElementById("btn-pawang-recenter");
         if (!mapEl || typeof L === "undefined") return;
 
         const pmap = L.map("pawang-live-map", {
             zoomControl: false,
             attributionControl: true,
-            scrollWheelZoom: false
+            scrollWheelZoom: true
         }).setView([pawangLatAwal, pawangLngAwal], 17);
         pmap.attributionControl.setPrefix(false);
         L.control.zoom({ position: "bottomright" }).addTo(pmap);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap"
-        }).addTo(pmap);
+        if (window.SiPawangMap) {
+            window.SiPawangMap.createBaseTileLayer(pmap);
+        } else {
+            L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                maxZoom: 19,
+                attribution: "&copy; OpenStreetMap"
+            }).addTo(pmap);
+        }
 
         const routeLayer = L.layerGroup().addTo(pmap);
         const reporterLayer = L.layerGroup().addTo(pmap);
+        let pawangFitBounds = null;
 
-        function dotIcon(kind) {
+        if (btnPawangRecenter) {
+            btnPawangRecenter.addEventListener("click", () => {
+                if (pawangFitBounds) {
+                    pmap.flyToBounds(pawangFitBounds, { padding: [54, 54], maxZoom: 18, duration: 0.5 });
+                }
+            });
+        }
+
+        function dotIcon(kind, headingDeg) {
+            if (window.SiPawangMap) {
+                if (kind === "is-user") return window.SiPawangMap.createUserPinIcon(false);
+                return window.SiPawangMap.createHandlerPinIcon(kind, headingDeg || 0);
+            }
             return L.divIcon({
                 className: "map-dot-wrap",
                 html: `<span class="map-dot ${kind}"></span>`,
@@ -1130,13 +1075,13 @@
         }
 
         const pawangMarker = L.marker([pawangLatAwal, pawangLngAwal], {
-            icon: dotIcon("is-nearest"),
+            icon: dotIcon("is-nearest", 0),
             zIndexOffset: 500
         })
             .bindTooltip(TXT.live_map_you, {
                 permanent: true,
                 direction: "top",
-                offset: [0, -14],
+                offset: [0, -16],
                 className: "map-label is-nearest"
             })
             .addTo(pmap);
@@ -1147,36 +1092,78 @@
         let firstFitDone = false;
         let lastRouteKey = "";
 
+        function updatePawangHud(fromLat, fromLng, toLat, toLng, distM, roadName, isReal) {
+            if (!pawangHud) return;
+            const etaMin = Math.max(1, Math.ceil((distM * (isReal ? 1.0 : 1.25)) / (1.35 * 60)));
+            const fmt = isReal ? TXT.map_route_dir_fmt : TXT.map_route_direct_fmt;
+            if (pawangHudTitle) {
+                pawangHudTitle.textContent = fmt.replace("{d}", Math.round(distM)).replace("{m}", etaMin);
+            }
+            if (pawangHudSub) {
+                if (roadName) {
+                    pawangHudSub.textContent = TXT.map_via_fmt.replace("{road}", roadName);
+                } else if (window.SiPawangMap) {
+                    const brg = window.SiPawangMap.bearingDeg(fromLat, fromLng, toLat, toLng);
+                    const dir = window.SiPawangMap.compassLabel(brg, LANG_DASH);
+                    pawangHudSub.textContent = TXT.map_heading_fmt.replace("{dir}", dir);
+                }
+            }
+            if (pawangHudGmaps && window.SiPawangMap) {
+                pawangHudGmaps.href = window.SiPawangMap.googleMapsDirUrl(fromLat, fromLng, toLat, toLng);
+            }
+            pawangHud.hidden = false;
+        }
+
         async function gambarRuteKePelapor(fromLat, fromLng, toLat, toLng) {
             const key = `${fromLat.toFixed(4)},${fromLng.toFixed(4)}->${toLat.toFixed(4)},${toLng.toFixed(4)}`;
             if (key === lastRouteKey) return;
             lastRouteKey = key;
 
-            const fallback = [[fromLat, fromLng], [toLat, toLng]];
-            routeLayer.clearLayers();
-            L.polyline(fallback, {
-                color: "#2563eb",
-                weight: 4,
-                opacity: 0.85,
-                dashArray: "6 8",
-                lineCap: "round"
-            }).addTo(routeLayer);
+            const distDirect = window.SiPawangMap
+                ? window.SiPawangMap.distanceMeters(fromLat, fromLng, toLat, toLng)
+                : jarakMeter(fromLat, fromLng, toLat, toLng);
+            const brgDirect = window.SiPawangMap
+                ? window.SiPawangMap.bearingDeg(fromLat, fromLng, toLat, toLng)
+                : 0;
+            if (window.SiPawangMap) {
+                window.SiPawangMap.updateHandlerHeading(pawangMarker, brgDirect);
+            }
 
-            try {
-                const ctrl = new AbortController();
-                const tid = setTimeout(() => ctrl.abort(), 3000);
-                const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`;
-                const r = await fetch(url, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (!r.ok) return;
-                const j = await r.json();
-                const coords = j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates;
-                if (!Array.isArray(coords) || coords.length < 2) return;
-                routeLayer.clearLayers();
-                const latlngs = coords.map(([lng, lat]) => [lat, lng]);
-                L.polyline(latlngs, { color: "#ffffff", weight: 8, opacity: 0.9, lineCap: "round" }).addTo(routeLayer);
-                L.polyline(latlngs, { color: "#2563eb", weight: 4.5, opacity: 0.95, lineCap: "round" }).addTo(routeLayer);
-            } catch (err) {}
+            const fallbackCoords = window.SiPawangMap
+                ? window.SiPawangMap.smoothArc(fromLat, fromLng, toLat, toLng)
+                : [[fromLat, fromLng], [toLat, toLng]];
+            routeLayer.clearLayers();
+            if (window.SiPawangMap) {
+                window.SiPawangMap.drawGojekRoute(routeLayer, fallbackCoords, {
+                    color: "#0f766e",
+                    flowColor: "#99f6e4",
+                    animated: true,
+                    drawIn: true
+                });
+            }
+            updatePawangHud(fromLat, fromLng, toLat, toLng, distDirect, "", false);
+
+            if (!window.SiPawangMap) return;
+            const res = await window.SiPawangMap.fetchWalkingRoute(fromLat, fromLng, toLat, toLng, distDirect);
+            if (!res || !res.isRealRoute || key !== lastRouteKey) return;
+
+            routeLayer.clearLayers();
+            window.SiPawangMap.drawGojekRoute(routeLayer, res.coords, {
+                color: "#0f766e",
+                flowColor: "#99f6e4",
+                animated: true,
+                connectors: res.connectors
+            });
+            if (res.coords.length >= 2) {
+                const brg = window.SiPawangMap.bearingDeg(
+                    res.coords[0][0],
+                    res.coords[0][1],
+                    res.coords[1][0],
+                    res.coords[1][1]
+                );
+                window.SiPawangMap.updateHandlerHeading(pawangMarker, brg);
+            }
+            updatePawangHud(fromLat, fromLng, toLat, toLng, res.distance, res.roadName, true);
         }
 
         function renderLiveData(data) {
@@ -1193,6 +1180,8 @@
             if (list.length === 0) {
                 routeLayer.clearLayers();
                 lastRouteKey = "";
+                if (pawangHud) pawangHud.hidden = true;
+                if (btnPawangRecenter) btnPawangRecenter.hidden = true;
                 if (liveSub) liveSub.textContent = TXT.live_map_waiting;
                 if (liveTabs) liveTabs.hidden = true;
                 if (legendPelaporPill) legendPelaporPill.hidden = true;
@@ -1233,7 +1222,7 @@
                     icon: dotIcon(isSel ? "is-user" : "is-pawang"),
                     zIndexOffset: isSel ? 450 : 250
                 })
-                    .bindTooltip(`${item.nama_pelapor} · ${item.jarak_meter} m`, {
+                    .bindTooltip(window.SiPawangMap.textLabel(`${item.nama_pelapor} · ${item.jarak_meter} m`), {
                         permanent: isSel,
                         direction: "bottom",
                         offset: [0, 14],
@@ -1251,7 +1240,9 @@
                     }
                     const gLink = card.querySelector("[data-gmaps-link]");
                     if (gLink) {
-                        gLink.href = `https://www.google.com/maps?q=${item.lat},${item.lng}`;
+                        gLink.href = window.SiPawangMap && Number.isFinite(pLat) && Number.isFinite(pLng)
+                            ? window.SiPawangMap.googleMapsDirUrl(pLat, pLng, item.lat, item.lng)
+                            : `https://www.google.com/maps?q=${item.lat},${item.lng}`;
                     }
                 }
             });
@@ -1269,9 +1260,11 @@
 
             if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
                 gambarRuteKePelapor(pLat, pLng, target.lat, target.lng);
+                const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
+                pawangFitBounds = b;
+                if (btnPawangRecenter) btnPawangRecenter.hidden = false;
                 if (!firstFitDone) {
                     pmap.invalidateSize();
-                    const b = L.latLngBounds([[pLat, pLng], [target.lat, target.lng]]);
                     pmap.fitBounds(b, { padding: [54, 54], maxZoom: 18 });
                     firstFitDone = true;
                 }
