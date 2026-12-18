@@ -317,16 +317,15 @@ UAS/
 │   ├── terblokir.html             # Informasi perangkat yang sedang diblokir sementara
 │   ├── login_pawang.html          # Portal login petugas
 │   └── dashboard_pawang.html      # Dashboard petugas, peta live 2 arah, panggilan masuk, & blokir
-├── static/
-│   ├── css/style.css              # Design system Light/Dark responsif (Figtree & JetBrains Mono)
-│   ├── js/
-│   │   ├── custom-select.js       # Komponen dropdown kustom aksesibel (keyboard + label binding)
-│   │   ├── map-gojek.js           # Engine peta Leaflet, rute jalan kaki OSRM, chevron arah, & marker
-│   │   ├── notif-pawang.js        # Registrasi push notification pada dashboard petugas
-│   │   └── sw.js                  # Service worker (fallback offline & handler Web Push)
-│   ├── icons/                     # Ikon PWA (192px, 512px, maskable, apple-touch-icon, badge)
-│   └── offline.html               # Halaman fallback saat perangkat offline
-└── tests/                         # Suite pytest (keamanan, proximity, alur laporan, kehadiran/push, & UI)
+└── static/
+    ├── css/style.css              # Design system Light/Dark responsif (Figtree & JetBrains Mono)
+    ├── js/
+    │   ├── custom-select.js       # Komponen dropdown kustom aksesibel (keyboard + label binding)
+    │   ├── map-gojek.js           # Engine peta Leaflet, rute jalan kaki OSRM, chevron arah, & marker
+    │   ├── notif-pawang.js        # Registrasi push notification pada dashboard petugas
+    │   └── sw.js                  # Service worker (fallback offline & handler Web Push)
+    ├── icons/                     # Ikon PWA (192px, 512px, maskable, apple-touch-icon, badge)
+    └── offline.html               # Halaman fallback saat perangkat offline
 ```
 
 ---
