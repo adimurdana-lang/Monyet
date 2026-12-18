@@ -22,6 +22,7 @@ ENV/
 # Environment & rahasia
 .env
 .env.*
+!.env.example
 
 # Data lokal: database, foto upload & secret key (lihat DATA_DIR di app.py)
 instance/
