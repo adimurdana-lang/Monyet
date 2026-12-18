@@ -172,3 +172,45 @@ def test_simulasi_lokasi_dashboard_pawang(app):
     assert live["pawang"]["gps_live"] is True
     assert abs(live["pawang"]["lat"] - (-8.8276)) < 1e-6
     assert abs(live["pawang"]["lng"] - 115.0876) < 1e-6
+
+
+def test_audit_uiux_dan_alur_regression(app):
+    # 1. Form memiliki novalidate dan minlength="2" untuk input Lainnya
+    klien = buat_klien(app, ip="10.9.9.30")
+    html_home = klien.get("/").get_data(as_text=True)
+    assert 'id="bagian-form" class="proper-form" novalidate' in html_home
+    assert 'id="barang_lainnya"' in html_home and 'minlength="2"' in html_home
+
+    # 2. Halaman login CSS menyusun flash-note di atas kartu login (kolom)
+    css = (
+        __import__("pathlib").Path(app.static_folder) / "css" / "style.css"
+    ).read_text(encoding="utf-8")
+    assert "flex-direction: column;" in css
+    assert "isolation: isolate;" in css
+
+    # 3. Menekan "Sedang sibuk" saat sedang menangani tugas tidak memicu error palsu
+    id_lapor = id_dari_redirect(kirim_laporan(klien))
+    pawang = login_pawang(app, "made_uluwatu", ip="10.9.9.31")
+    pawang.post(f"/petugas/aksi/{id_lapor}", data={"csrf_token": csrf(pawang), "aksi": "ambil"})
+
+    resp_sibuk = pawang.post(
+        "/petugas/status-diri",
+        data={"csrf_token": csrf(pawang), "status": "sibuk"},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "Tidak bisa ubah ke Tersedia" not in resp_sibuk
+
+    resp_tersedia = pawang.post(
+        "/petugas/status-diri",
+        data={"csrf_token": csrf(pawang), "status": "tersedia"},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "Tidak bisa ubah ke Tersedia" in resp_tersedia
+
+    # 4. Layar penutup /status tidak menandai tab Riwayat sebagai aktif
+    pawang.post(f"/petugas/aksi/{id_lapor}", data={"csrf_token": csrf(pawang), "aksi": "palsu"})
+    html_tutup = klien.get("/status").get_data(as_text=True)
+    assert "Laporanmu ditandai palsu" in html_tutup
+    assert 'href="/riwayat"\n        class="float-nav-item "' in html_tutup or 'class="float-nav-item "' in html_tutup
+    assert 'href="/riwayat"\n        class="float-nav-item is-active"' not in html_tutup
+

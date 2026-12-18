@@ -117,16 +117,38 @@ class SistemPawang:
                 rows = conn.execute("SELECT * FROM pawang ORDER BY id ASC;").fetchall()
         return [self._row_ke_pawang(r) for r in rows]
 
+    def pawang_boleh_ditampilkan(
+        self, pawang: Pawang, lokasi_pelapor: Lokasi, area: str
+    ) -> tuple[bool, float]:
+        """
+        Lokasi pawang hanya boleh diungkap ke pelapor jika:
+        1. Pawang aktif (bukan offline)
+        2. Posisi pawang berada di dalam radius area yang didaftarkan
+        3. Posisi pelapor dekat dengan pawang (<= radius area tersebut)
+        """
+        jarak = pawang.posisi.hitung_jarak_ke(lokasi_pelapor)
+        if pawang.status == Pawang.STATUS_OFFLINE:
+            return False, jarak
+        if not self._keamanan.dalam_area_terdaftar(pawang.posisi, area):
+            return False, jarak
+        if jarak > self._keamanan.jarak_maks_reveal(area):
+            return False, jarak
+        return True, jarak
+
     def cari_pawang_terdekat(
         self, lokasi_pelapor: Lokasi, area: str
     ) -> tuple[Pawang | None, float | None]:
         """
-        Mencari 1 pawang berstatus 'tersedia' dengan jarak Haversine terdekat.
+        Mencari 1 pawang berstatus 'tersedia' yang dekat dan berada di dalam area terdaftar.
         Jika ada pawang yang sedang berbagi GPS live (mis. perangkat testing nyata),
         pawang dengan GPS live diprioritaskan agar pelacakan OTW mengikuti petugas asli.
         """
         daftar_pawang = self.ambil_semua_pawang(area=area)
-        tersedia = [p for p in daftar_pawang if p.is_tersedia()]
+        tersedia = [
+            p
+            for p in daftar_pawang
+            if p.is_tersedia() and self.pawang_boleh_ditampilkan(p, lokasi_pelapor, area)[0]
+        ]
         if not tersedia:
             return None, None
 
@@ -140,11 +162,12 @@ class SistemPawang:
         """
         Menyimpan koordinat GPS live dari perangkat petugas dan memperbarui
         jarak laporan aktifnya tanpa mengubah updated_at agar dashboard tidak reload.
+        Jika petugas keluar dari area tugasnya, laporan berstatus 'menunggu' miliknya
+        otomatis dilepas agar tidak mengikat atau membocorkan posisi luar area.
         """
         waktu = sekarang_iso()
         pawang.perbarui_posisi(lokasi, waktu)
-        area_deteksi = self._keamanan.deteksi_area(lokasi)
-        dalam_area = bool(area_deteksi and area_deteksi["kode"] == pawang.area_tugas)
+        dalam_area = self._keamanan.dalam_area_terdaftar(lokasi, pawang.area_tugas)
 
         jarak_aktif = None
         with self._db.get_koneksi() as conn:
@@ -168,6 +191,9 @@ class SistemPawang:
                 )
                 if row["status"] == Laporan.STATUS_DIPROSES or jarak_aktif is None:
                     jarak_aktif = jarak_baru
+
+        if not dalam_area:
+            self.alihkan_laporan_menunggu_dari_pawang(pawang.id)
 
         return {
             "ok": True,
@@ -539,9 +565,22 @@ class SistemPawang:
         data["pawang_gps_live"] = gps_live
         data["pelapor_gps_live"] = self.gps_masih_aktif(data.get("pelapor_gps_updated_at"))
         if data.get("pawang_lat") is not None and data.get("pawang_lng") is not None:
-            data["jarak_pawang"] = Lokasi(
-                data["pawang_lat"], data["pawang_lng"]
-            ).hitung_jarak_ke(Lokasi(data["lat"], data["lng"]))
+            pos_pawang = Lokasi(data["pawang_lat"], data["pawang_lng"])
+            pos_pelapor = Lokasi(data["lat"], data["lng"])
+            jarak_skrg = pos_pawang.hitung_jarak_ke(pos_pelapor)
+            area_kode = data.get("area_wisata") or ""
+            if (
+                self._keamanan.dalam_area_terdaftar(pos_pawang, area_kode)
+                and jarak_skrg <= self._keamanan.jarak_maks_reveal(area_kode)
+            ):
+                data["jarak_pawang"] = jarak_skrg
+            else:
+                # Jangan bocorkan koordinat pawang yang sedang di luar area terdaftar.
+                data["pawang_lat"] = None
+                data["pawang_lng"] = None
+                data["pawang_gps_live"] = False
+                data["jarak_pawang"] = None
+                gps_live = False
         data.update(
             self.hitung_eta(
                 data.get("jarak_pawang"),
@@ -575,9 +614,13 @@ class SistemPawang:
 
         area = row["area_wisata"]
         current_id = row["id_pawang"]
+        lokasi = Lokasi(row["lat"], row["lng"])
         tersedia = [
-            p for p in self.ambil_semua_pawang(area)
-            if p.is_tersedia() and p.id != current_id
+            p
+            for p in self.ambil_semua_pawang(area)
+            if p.is_tersedia()
+            and p.id != current_id
+            and self.pawang_boleh_ditampilkan(p, lokasi, area)[0]
         ]
         if not tersedia:
             return {"reassigned": False, "reason": "no_other_handler"} if paksa else None
@@ -595,7 +638,6 @@ class SistemPawang:
         live = [p for p in kandidat_pool if self.gps_masih_aktif(p.gps_updated_at)]
         pool = live if live else kandidat_pool
 
-        lokasi = Lokasi(row["lat"], row["lng"])
         kandidat = [(p, p.posisi.hitung_jarak_ke(lokasi)) for p in pool]
         kandidat.sort(key=lambda item: item[1])
         terpilih, jarak_baru = kandidat[0]

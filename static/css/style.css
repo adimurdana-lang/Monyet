@@ -155,9 +155,15 @@ dd {
 
 .page-main.is-login-page {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     padding: 24px 16px;
+}
+
+.page-main.is-login-page > .page-container {
+    max-width: 440px;
+    padding: 0;
 }
 
 .page-container {
@@ -386,8 +392,21 @@ dd {
     font-family: var(--font-sans);
     font-size: 13px;
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: background-color var(--t-fast) var(--ease);
+}
+
+@media (max-width: 420px) {
+    .header-inner {
+        gap: 8px;
+    }
+
+    .bar-text-btn {
+        padding: 0 11px;
+        font-size: 12px;
+    }
 }
 
 .bar-text-btn:hover {
@@ -659,6 +678,8 @@ dd {
    ========================================== */
 
 .location-toolbar {
+    position: relative;
+    z-index: 20;
     padding: 18px 20px 14px;
     overflow: visible;
 }
@@ -725,7 +746,7 @@ dd {
     transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
-.btn-gps-primary:hover {
+.btn-gps-primary:hover:not(:disabled) {
     background: var(--accent-hover);
 }
 
@@ -1184,6 +1205,8 @@ dd {
 
 .map-viewport {
     position: relative;
+    z-index: 1;
+    isolation: isolate;
     height: 340px;
     border-radius: 0;
     border-top: 1px solid var(--border);
@@ -2071,7 +2094,7 @@ dd {
     text-decoration: none;
     cursor: pointer;
     touch-action: manipulation;
-    transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+    transition: background-color var(--t-fast) var(--ease), filter var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
 .btn-primary-pill {
@@ -2082,7 +2105,8 @@ dd {
 }
 
 .btn-primary-pill:hover:not(:disabled) {
-    background: var(--accent-hover);
+    filter: brightness(0.94);
+    box-shadow: 0 8px 22px rgba(15, 118, 110, 0.3);
 }
 
 .btn-primary-pill:active:not(:disabled) {
@@ -2102,7 +2126,7 @@ dd {
     color: var(--ink);
 }
 
-.btn-outline-pill:hover {
+.btn-outline-pill:hover:not(:disabled) {
     background: var(--soft);
 }
 
@@ -2120,9 +2144,10 @@ dd {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
-.btn-danger-pill:hover {
+.btn-danger-pill:hover:not(:disabled) {
     background: rgba(220, 38, 38, 0.16);
 }
 
@@ -2331,6 +2356,11 @@ dd {
     place-items: center;
     cursor: pointer;
     z-index: 2;
+    transition: background-color var(--t-fast) var(--ease);
+}
+
+.lightbox-close:hover {
+    background: var(--soft);
 }
 
 #lightbox-img {
@@ -2373,6 +2403,12 @@ dd {
     justify-content: center;
     gap: 6px;
     cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.seg-btn:not(.is-active):not(:disabled):hover {
+    background: var(--soft-hover);
+    color: var(--ink);
 }
 
 .seg-btn.is-active {
@@ -2563,6 +2599,15 @@ dd {
     font-weight: 700;
     cursor: pointer;
     touch-action: manipulation;
+    transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.nomor-tombol:hover {
+    opacity: 0.9;
+}
+
+.nomor-tombol:active {
+    transform: scale(0.98);
 }
 
 .nomor-tombol:focus-visible {
@@ -2661,9 +2706,11 @@ dd {
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
-    padding: 16px 0;
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+    padding: 16px 10px;
     border: 0;
+    border-radius: 12px;
     background: none;
     color: var(--ink);
     font-family: var(--font-sans);
@@ -2671,6 +2718,16 @@ dd {
     text-align: left;
     cursor: pointer;
     touch-action: manipulation;
+    transition: background-color var(--t-fast) var(--ease);
+}
+
+.riwayat-baris:hover {
+    background: var(--soft);
+}
+
+.riwayat-baris:hover .riwayat-panah {
+    color: var(--ink);
+    transform: translateX(2px);
 }
 
 .riwayat-judul {
@@ -2693,6 +2750,7 @@ dd {
 .riwayat-panah {
     flex-shrink: 0;
     color: var(--muted);
+    transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
 .riwayat-popup .modal-card {
@@ -2969,6 +3027,12 @@ dd {
     align-items: center;
     gap: 6px;
     cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.btn-photo-full:hover {
+    background: var(--canvas);
+    border-color: var(--border-strong);
 }
 
 .auto-caption {
@@ -3082,7 +3146,7 @@ dd {
 @media (min-width: 768px) {
     .dash-top-grid {
         grid-template-columns: 1.2fr 1fr;
-        align-items: stretch;
+        align-items: start;
     }
 }
 
@@ -3188,10 +3252,17 @@ dd {
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 
-.btn-gps-mini:hover {
-    border-color: var(--ink);
+.btn-gps-mini:hover:not(:disabled) {
+    background: var(--soft);
+    border-color: var(--border-strong);
+}
+
+.btn-gps-mini:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 .gps-btn-row {
@@ -3251,8 +3322,14 @@ dd {
     border-color: var(--accent);
 }
 
-.photo-action-btn:hover {
-    opacity: 0.92;
+.photo-action-btn.is-camera:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.photo-action-btn.is-gallery:hover {
+    background: var(--soft);
+    border-color: var(--border-strong);
 }
 
 .photo-formats-sub {
@@ -3313,9 +3390,17 @@ dd {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    transition: background-color var(--t-fast) var(--ease);
+}
+
+.photo-thumb-remove:hover {
+    background: var(--err);
 }
 
 .pawang-live-panel {
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
     margin-top: 16px;
     border-radius: 18px;
     border: 1px solid var(--border);
@@ -3409,6 +3494,12 @@ dd {
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.live-tab-btn:not(.is-active):hover {
+    background: var(--soft);
+    border-color: var(--border-strong);
 }
 
 .live-tab-btn.is-active {
@@ -3627,13 +3718,17 @@ dd {
     border-color: var(--border-strong);
 }
 
-.act-outline:hover {
+.act-outline:hover:not(:disabled) {
     background: var(--soft);
 }
 
 .act-danger {
     background: var(--err-bg);
     color: var(--err);
+}
+
+.act-danger:hover:not(:disabled) {
+    background: rgba(220, 38, 38, 0.18);
 }
 
 .block-card {

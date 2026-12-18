@@ -44,7 +44,7 @@
 
     <a
         href="{{ url_for('halaman_riwayat') }}"
-        class="float-nav-item {% if active_endpoint in ('halaman_riwayat', 'halaman_status') %}is-active{% endif %}"
+        class="float-nav-item {% if active_endpoint == 'halaman_riwayat' %}is-active{% endif %}"
     >
         <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/>

@@ -520,6 +520,89 @@ def test_log_selesai_hanya_petugas_get_dan_blokir_url_status_id(app):
     assert "ip_pelapor" not in entri
 
 
+def test_pawang_luar_area_tidak_dibocorkan_ke_pengunjung(app):
+    undiksha_titik = {"lat": "-8.70595", "lng": "115.21865"}
+
+    def lapor_undiksha(klien):
+        return klien.post(
+            "/lapor",
+            data={
+                "csrf_token": csrf(klien),
+                "website": "",
+                "jenis_barang": "HP",
+                "warna_baju": "Hitam",
+                **undiksha_titik,
+            },
+        )
+
+    # 1. Pengunjung di luar area terdaftar (Tabanan & Denpasar luar area) ditolak tanpa daftar pawang
+    tamu = buat_klien(app, ip="36.80.10.1")
+    tabanan = tamu.get("/api/cek-lokasi?lat=-8.5413&lng=115.1252").get_json()
+    assert tabanan["valid"] is False
+    assert "daftar_pawang" not in tabanan
+
+    denpasar_luar = tamu.get("/api/cek-lokasi?lat=-8.6500&lng=115.2167").get_json()
+    assert denpasar_luar["valid"] is False
+    assert "daftar_pawang" not in denpasar_luar
+
+    # 2. Pawang Undiksha (adi_undiksha) mengirim GPS di Tabanan -> pengunjung di Undiksha Denpasar
+    # tidak boleh melihat lokasi pawang di Tabanan.
+    adi = login_pawang(app, "adi_undiksha", ip="10.9.9.51")
+    tok_adi = csrf(adi)
+    res_tabanan = adi.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.5413, "lng": 115.1252},
+        headers={"X-CSRF-Token": tok_adi},
+    )
+    assert res_tabanan.status_code == 200
+    assert res_tabanan.get_json()["dalam_area"] is False
+
+    cek_undiksha = tamu.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865").get_json()
+    assert cek_undiksha["valid"] is True
+    assert cek_undiksha["daftar_pawang"] == []
+    assert cek_undiksha["pawang_terdekat"] is None
+    assert cek_undiksha["jumlah_tersedia"] == 0
+
+    # 3. Laporan baru masuk antrean (tidak ditugaskan ke pawang yang berada di Tabanan)
+    id_lap = id_dari_redirect(lapor_undiksha(tamu))
+    assert id_lap is not None
+    st_antre = tamu.post("/api/status", headers={"X-CSRF-Token": csrf(tamu)}).get_json()
+    assert st_antre["status"] == "menunggu"
+    assert st_antre["id_pawang"] is None
+    assert st_antre["pawang_lat"] is None
+    assert st_antre["pawang_lng"] is None
+    assert st_antre["pawang_gps_live"] is False
+
+    # 4. Saat pawang kembali ke dalam area Undiksha Denpasar, barulah muncul di cek-lokasi
+    res_masuk = adi.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.70525, "lng": 115.21944},
+        headers={"X-CSRF-Token": tok_adi},
+    )
+    assert res_masuk.get_json()["dalam_area"] is True
+
+    cek_lagi = tamu.get("/api/cek-lokasi?lat=-8.70595&lng=115.21865").get_json()
+    assert [p["nama"] for p in cek_lagi["daftar_pawang"]] == ["Adi Murdana"]
+    assert cek_lagi["jumlah_tersedia"] == 1
+
+    # 5. Jika pawang sudah ditugaskan ('menunggu') lalu keluar ke Tabanan, tugas dilepas otomatis
+    pelapor2 = buat_klien(app, ip="36.80.10.2")
+    id_lap2 = id_dari_redirect(lapor_undiksha(pelapor2))
+    assert id_lap2 is not None
+    st2_awal = pelapor2.post("/api/status", headers={"X-CSRF-Token": csrf(pelapor2)}).get_json()
+    assert st2_awal["id_pawang"] is not None
+
+    adi.post(
+        "/petugas/api/lokasi",
+        json={"lat": -8.5413, "lng": 115.1252},
+        headers={"X-CSRF-Token": tok_adi},
+    )
+    st2_lepas = pelapor2.post("/api/status", headers={"X-CSRF-Token": csrf(pelapor2)}).get_json()
+    assert st2_lepas["id_pawang"] is None
+    assert st2_lepas["pawang_lat"] is None
+    assert st2_lepas["pawang_lng"] is None
+
+
 # ---------- helper ----------
 
 

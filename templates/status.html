@@ -462,19 +462,30 @@
             if (btnStatusGmaps) btnStatusGmaps.href = url;
         }
 
+        let lastHudTitle = "";
+        let lastHudSub = "";
         function updateStatusHud(distM, etaMin, roadName, isReal) {
             if (!statusHudTitle) return;
             const fmt = isReal ? TXT_STATUS.map_route_dir_fmt : TXT_STATUS.map_route_direct_fmt;
-            statusHudTitle.textContent = fmt
+            const titleStr = fmt
                 .replace("{d}", Math.max(10, Math.round(distM)))
                 .replace("{m}", Math.max(1, Math.round(etaMin || 1)));
+            if (titleStr !== lastHudTitle) {
+                statusHudTitle.textContent = titleStr;
+                lastHudTitle = titleStr;
+            }
             if (statusHudSub) {
+                let subStr = "";
                 if (roadName) {
-                    statusHudSub.textContent = TXT_STATUS.map_via_fmt.replace("{road}", roadName);
+                    subStr = TXT_STATUS.map_via_fmt.replace("{road}", roadName);
                 } else if (window.SiPawangMap && pawangLat !== null && pawangLng !== null) {
                     const brg = window.SiPawangMap.bearingDeg(pawangLat, pawangLng, userLat, userLng);
                     const dir = window.SiPawangMap.compassLabel(brg, LANG_STATUS);
-                    statusHudSub.textContent = TXT_STATUS.map_heading_fmt.replace("{dir}", dir);
+                    subStr = TXT_STATUS.map_heading_fmt.replace("{dir}", dir);
+                }
+                if (subStr && subStr !== lastHudSub) {
+                    statusHudSub.textContent = subStr;
+                    lastHudSub = subStr;
                 }
             }
         }
@@ -600,8 +611,11 @@
             const initBearing = window.SiPawangMap
                 ? window.SiPawangMap.bearingDeg(pawangLat, pawangLng, userLat, userLng)
                 : 0;
+            const pawangTooltipKonten = window.SiPawangMap
+                ? window.SiPawangMap.textLabel(namaSingkat)
+                : namaSingkat;
             const pawangMarker = L.marker([pawangLat, pawangLng], { icon: dotIcon("is-nearest", initBearing), zIndexOffset: 400 })
-                .bindTooltip(window.SiPawangMap.textLabel(namaSingkat), {
+                .bindTooltip(pawangTooltipKonten, {
                     permanent: true,
                     direction: "top",
                     offset: [0, -16],
@@ -716,11 +730,20 @@
                 updateStatusHud(sisaJarak, Math.max(1, sisaMenit), activeRoute.roadName, activeRoute.isRealRoute);
             };
 
+            const resetMovingLayers = () => {
+                trailLine = null;
+                aheadCasing = null;
+                aheadCore = null;
+                aheadFlow = null;
+                chevronLayer = null;
+            };
+
             const renderRouteState = (withDrawIn = false) => {
                 if (statusLaporan === "diproses" && etaDetikTotal && !pawangGpsLive) {
                     updateMovingFrame();
                 } else {
                     routeLayer.clearLayers();
+                    resetMovingLayers();
                     gambarRuteBiru(routeLayer, activeRoute.coords, {
                         animated: statusLaporan !== "selesai",
                         drawIn: withDrawIn,
@@ -752,11 +775,16 @@
                 const newLng = Number(d.pawang_lng);
                 if (!Number.isFinite(newLat) || !Number.isFinite(newLng)) return;
 
+                const prevPawangGpsLive = pawangGpsLive;
                 pawangGpsLive = Boolean(d.pawang_gps_live);
                 const moved = jarakMeterDuaTitik(pawangLat, pawangLng, newLat, newLng);
                 pawangLat = newLat;
                 pawangLng = newLng;
                 syncGmapsLinks(pawangLat, pawangLng, userLat, userLng);
+
+                if (prevPawangGpsLive !== pawangGpsLive) {
+                    renderRouteState(false);
+                }
 
                 if (pawangGpsLive) {
                     pawangMarker.setLatLng([newLat, newLng]);
@@ -830,14 +858,25 @@
             });
 
             if (statusLaporan === "diproses" && etaDetikTotal && !pawangGpsLive) {
+                let animRunning = false;
                 const animLoop = () => {
-                    if (pawangGpsLive) return;
+                    if (pawangGpsLive || document.hidden) {
+                        animRunning = false;
+                        return;
+                    }
                     updateMovingFrame();
                     requestAnimationFrame(animLoop);
                 };
-                if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                const startAnim = () => {
+                    if (animRunning || pawangGpsLive || document.hidden) return;
+                    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                    animRunning = true;
                     requestAnimationFrame(animLoop);
-                }
+                };
+                document.addEventListener("visibilitychange", () => {
+                    if (!document.hidden) startAnim();
+                });
+                startAnim();
             }
         }
         setTimeout(() => smap.invalidateSize(), 250);
@@ -876,6 +915,11 @@
                     Accept: "application/json"
                 }
             });
+            if (resp.status === 404) {
+                clearInterval(timerStatus);
+                window.location.reload();
+                return;
+            }
             if (!resp.ok) return;
             const d = await resp.json();
             if (d.status !== statusAwal || d.id_pawang !== pawangAwal || d.boleh_ganti_pawang !== bolehGantiAwal) {

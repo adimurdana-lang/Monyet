@@ -4,6 +4,7 @@
  * dikirim walau pilihan yang sama ditekan lagi (dipakai pemilih lokasi & tambah barang).
  */
 const customSelectMap = new WeakMap();
+let customSelectGlobalBound = false;
 
 function closeAllCustomSelects(exceptWrap) {
     document.querySelectorAll(".cselect.is-open").forEach((wrap) => {
@@ -143,6 +144,19 @@ function initCustomSelects() {
         trigger.setAttribute("aria-expanded", "false");
         if (select.getAttribute("aria-label")) {
             trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+        } else if (select.id) {
+            const lbl = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+            if (lbl) {
+                if (!lbl.id) lbl.id = `lbl-${select.id}`;
+                trigger.setAttribute("aria-labelledby", lbl.id);
+                lbl.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    trigger.focus();
+                    if (!wrap.classList.contains("is-open")) {
+                        openMenu();
+                    }
+                });
+            }
         }
 
         const triggerMain = document.createElement("span");
@@ -242,15 +256,18 @@ function initCustomSelects() {
         select.addEventListener("change", () => refreshCustomSelect(select));
     });
 
-    document.addEventListener("click", (e) => {
-        if (!e.target.closest(".cselect")) {
-            closeAllCustomSelects(null);
-        }
-    });
+    if (!customSelectGlobalBound) {
+        customSelectGlobalBound = true;
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest(".cselect")) {
+                closeAllCustomSelects(null);
+            }
+        });
 
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-            closeAllCustomSelects(null);
-        }
-    });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                closeAllCustomSelects(null);
+            }
+        });
+    }
 }

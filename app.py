@@ -392,17 +392,16 @@ def api_cek_lokasi():
         )
 
     pawang_terdekat, jarak = sistem.cari_pawang_terdekat(lokasi, area["kode"])
-    semua_pawang = [
-        p
-        for p in sistem.ambil_semua_pawang(area["kode"])
-        if p.status != Pawang.STATUS_OFFLINE
-    ]
-    jumlah_tersedia = sum(1 for p in semua_pawang if p.is_tersedia())
+    semua_pawang: list[tuple[Pawang, float]] = []
+    for p in sistem.ambil_semua_pawang(area["kode"]):
+        boleh, jarak_p = sistem.pawang_boleh_ditampilkan(p, lokasi, area["kode"])
+        if boleh:
+            semua_pawang.append((p, jarak_p))
+    jumlah_tersedia = sum(1 for p, _ in semua_pawang if p.is_tersedia())
     info_area = keamanan.AREA_WISATA[area["kode"]]
 
     daftar_pawang = []
-    for p in semua_pawang:
-        jarak_p = p.posisi.hitung_jarak_ke(lokasi)
+    for p, jarak_p in semua_pawang:
         daftar_pawang.append(
             {
                 "id": p.id,
@@ -1028,7 +1027,7 @@ def ubah_status_diri_pawang():
         return redirect(url_for("dashboard_pawang"))
 
     status_baru = request.form.get("status", "")
-    if sistem.sedang_menangani_laporan(pawang.id):
+    if status_baru != Pawang.STATUS_SIBUK and sistem.sedang_menangani_laporan(pawang.id):
         flash(
             "Tidak bisa ubah ke Tersedia saat masih menangani laporan. Selesaikan tugas dulu.",
             "error",

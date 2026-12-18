@@ -343,6 +343,8 @@ TEXTS = {
         "pawang_card_from": "Dari pos jaga",
         "pawang_eta_badge": "Tiba dalam",
         "map_gps_fab_aria": "Deteksi ulang GPS saya",
+        "no_nearby_handler_title": "Belum ada pawang di dekat area ini",
+        "no_nearby_handler_desc": "Lokasi pawang hanya ditampilkan saat petugas aktif di dalam radius area. Kamu tetap bisa mengirim laporan ke antrean prioritas.",
     },
     "en": {
         # Global & Nav
@@ -638,6 +640,8 @@ TEXTS = {
         "pawang_card_from": "From guard post",
         "pawang_eta_badge": "Arrives in",
         "map_gps_fab_aria": "Re-detect my GPS",
+        "no_nearby_handler_title": "No handler nearby in this area yet",
+        "no_nearby_handler_desc": "Handler locations are only shown when staff are active inside the registered area. You can still send your report to the priority queue.",
     },
 }
 

@@ -683,7 +683,8 @@
     }
 
     function getarkanPerangkat() {
-        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        const bolehGetar = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+        if (bolehGetar && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
             try {
                 navigator.vibrate([350, 120, 350, 120, 500]);
             } catch (err) {}
@@ -764,18 +765,25 @@
     }
 
     if (incomingDlg && incomingCloseBtn) {
+        let sedangTerimaTugas = false;
         const tutupModal = () => {
             hentikanDering();
-            incomingDlg.close();
-            if (butuhReloadSetelahTutup) {
-                window.location.reload();
-            }
+            if (incomingDlg.open) incomingDlg.close();
         };
         incomingCloseBtn.addEventListener("click", tutupModal);
         if (incomingAcceptForm) {
-            incomingAcceptForm.addEventListener("submit", hentikanDering);
+            incomingAcceptForm.addEventListener("submit", () => {
+                sedangTerimaTugas = true;
+                hentikanDering();
+            });
         }
         incomingDlg.addEventListener("cancel", hentikanDering);
+        incomingDlg.addEventListener("close", () => {
+            hentikanDering();
+            if (butuhReloadSetelahTutup && !sedangTerimaTugas) {
+                window.location.reload();
+            }
+        });
         incomingDlg.addEventListener("click", (e) => {
             if (e.target === incomingDlg) tutupModal();
         });
@@ -1114,14 +1122,27 @@
             pawangHud.hidden = false;
         }
 
+        function jarakMeterLokal(lat1, lng1, lat2, lng2) {
+            if (window.SiPawangMap) {
+                return window.SiPawangMap.distanceMeters(lat1, lng1, lat2, lng2);
+            }
+            const R = 6371000;
+            const dLat = ((lat2 - lat1) * Math.PI) / 180;
+            const dLng = ((lng2 - lng1) * Math.PI) / 180;
+            const a =
+                Math.sin(dLat / 2) ** 2 +
+                Math.cos((lat1 * Math.PI) / 180) *
+                    Math.cos((lat2 * Math.PI) / 180) *
+                    Math.sin(dLng / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
         async function gambarRuteKePelapor(fromLat, fromLng, toLat, toLng) {
             const key = `${fromLat.toFixed(4)},${fromLng.toFixed(4)}->${toLat.toFixed(4)},${toLng.toFixed(4)}`;
             if (key === lastRouteKey) return;
             lastRouteKey = key;
 
-            const distDirect = window.SiPawangMap
-                ? window.SiPawangMap.distanceMeters(fromLat, fromLng, toLat, toLng)
-                : jarakMeter(fromLat, fromLng, toLat, toLng);
+            const distDirect = jarakMeterLokal(fromLat, fromLng, toLat, toLng);
             const brgDirect = window.SiPawangMap
                 ? window.SiPawangMap.bearingDeg(fromLat, fromLng, toLat, toLng)
                 : 0;
@@ -1218,11 +1239,14 @@
 
             list.forEach((item) => {
                 const isSel = item.id === target.id;
+                const labelKonten = window.SiPawangMap
+                    ? window.SiPawangMap.textLabel(`${item.nama_pelapor} · ${item.jarak_meter} m`)
+                    : `${item.nama_pelapor} · ${item.jarak_meter} m`;
                 L.marker([item.lat, item.lng], {
-                    icon: dotIcon(isSel ? "is-user" : "is-pawang"),
+                    icon: dotIcon("is-user"),
                     zIndexOffset: isSel ? 450 : 250
                 })
-                    .bindTooltip(window.SiPawangMap.textLabel(`${item.nama_pelapor} · ${item.jarak_meter} m`), {
+                    .bindTooltip(labelKonten, {
                         permanent: isSel,
                         direction: "bottom",
                         offset: [0, 14],
@@ -1278,6 +1302,11 @@
             sedangMuatLive = true;
             try {
                 const resp = await fetch(apiLiveTrackingUrl, { headers: { Accept: "application/json" } });
+                if (resp.status === 401) {
+                    clearInterval(timerLive);
+                    window.location.href = "{{ url_for('login_pawang') }}";
+                    return;
+                }
                 if (!resp.ok) return;
                 const data = await resp.json();
                 if (evaluasiUpdateDashboard(data)) {

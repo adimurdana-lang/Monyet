@@ -179,7 +179,7 @@
                 </div>
             </div>
 
-            <form action="{{ url_for('kirim_laporan') }}" method="POST" enctype="multipart/form-data" id="bagian-form" class="proper-form">
+            <form action="{{ url_for('kirim_laporan') }}" method="POST" enctype="multipart/form-data" id="bagian-form" class="proper-form" novalidate>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="lat" id="input-lat" value="">
                 <input type="hidden" name="lng" id="input-lng" value="">
@@ -246,6 +246,7 @@
                             type="text"
                             id="barang_lainnya"
                             name="barang_lainnya"
+                            minlength="2"
                             maxlength="45"
                             class="form-input"
                             placeholder="{{ t.ph_item_other }}"
@@ -258,6 +259,7 @@
                             type="text"
                             id="warna_lainnya"
                             name="warna_lainnya"
+                            minlength="2"
                             maxlength="40"
                             class="form-input"
                             placeholder="{{ t.ph_color_other }}"
@@ -775,7 +777,7 @@
         const catatan = inputCatatan.value.trim();
         const namaInput = document.getElementById("nama_pelapor");
         const namaPelapor = namaInput ? namaInput.value.trim() : "";
-        const jmlFoto = document.getElementById("foto").files ? document.getElementById("foto").files.length : 0;
+        const jmlFoto = fotoDipilih.length || (document.getElementById("foto").files ? document.getElementById("foto").files.length : 0);
 
         const sumNamaEl = document.getElementById("sum-nama");
         if (sumNamaEl) sumNamaEl.textContent = namaPelapor || "-";
@@ -791,6 +793,14 @@
     }
 
     formLapor.addEventListener("submit", (e) => {
+        if (formLapor.dataset.confirmed === "1") {
+            return;
+        }
+        const namaInput = document.getElementById("nama_pelapor");
+        if (namaInput && !namaInput.reportValidity()) {
+            e.preventDefault();
+            return;
+        }
         const items = ambilDaftarBarang();
         if (items.length === 0) {
             e.preventDefault();
@@ -798,11 +808,15 @@
             const refBarang = customSelectMap.get(selectBarang);
             if (refBarang) {
                 refBarang.wrap.classList.add("has-error");
-                refBarang.trigger.focus();
+                refBarang.wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+                refBarang.trigger.click();
             } else {
                 selectBarang.focus();
             }
-            blokBarang.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+        }
+        if (inputBarangLainnya.required && !inputBarangLainnya.reportValidity()) {
+            e.preventDefault();
             return;
         }
         if (!selectWarna.value) {
@@ -813,14 +827,11 @@
                 refWarna.wrap.scrollIntoView({ behavior: "smooth", block: "center" });
                 refWarna.trigger.click();
             } else {
-                selectWarna.reportValidity();
+                selectWarna.focus();
             }
             return;
         }
-        if (formLapor.dataset.confirmed === "1") {
-            return;
-        }
-        if (!formLapor.reportValidity()) {
+        if (inputWarnaLainnya.required && !inputWarnaLainnya.reportValidity()) {
             e.preventDefault();
             return;
         }
@@ -1002,6 +1013,9 @@
         } else {
             photoCompressStatus.textContent = TXT.cam_formats;
         }
+        if (confirmSubmitDlg && confirmSubmitDlg.open) {
+            kumpulkanRingkasan();
+        }
     }
 
     function sinkronkanInputFoto() {
@@ -1033,6 +1047,11 @@
             const objUrl = URL.createObjectURL(file);
             previewObjectUrls.push(objUrl);
             img.src = objUrl;
+            img.addEventListener("click", () => {
+                if (typeof window.bukaFotoPenuh === "function") {
+                    window.bukaFotoPenuh(objUrl);
+                }
+            });
 
             const sizeBadge = document.createElement("span");
             sizeBadge.className = "photo-thumb-size";
@@ -1293,13 +1312,16 @@
                         const heading = window.SiPawangMap
                             ? window.SiPawangMap.bearingDeg(p.lat, p.lng, numLat, numLng)
                             : 0;
+                        const tooltipKonten = window.SiPawangMap
+                            ? window.SiPawangMap.textLabel(`${namaSingkat} · ${jarak} m`)
+                            : `${namaSingkat} · ${jarak} m`;
                         const tPin = setTimeout(() => {
                             if (myGen !== routeGen) return;
                             const mk = L.marker([p.lat, p.lng], {
                                 icon: dotIcon(kind, heading),
                                 zIndexOffset: p.is_terdekat ? 400 : 200
                             })
-                                .bindTooltip(window.SiPawangMap.textLabel(`${namaSingkat} · ${jarak} m`), {
+                                .bindTooltip(tooltipKonten, {
                                     permanent: p.is_terdekat,
                                     direction: "top",
                                     offset: [0, -16],
@@ -1315,12 +1337,19 @@
 
                     lastFitBounds = bounds;
                     if (btnRecenterMap) btnRecenterMap.hidden = false;
-                    map.flyToBounds(bounds, {
-                        padding: [56, 56],
-                        maxZoom: 18,
-                        duration: 0.55,
-                        easeLinearity: 0.25
-                    });
+                    if (data.daftar_pawang.length === 0) {
+                        map.flyTo([numLat, numLng], 16, {
+                            duration: 0.55,
+                            easeLinearity: 0.25
+                        });
+                    } else {
+                        map.flyToBounds(bounds, {
+                            padding: [56, 56],
+                            maxZoom: 18,
+                            duration: 0.55,
+                            easeLinearity: 0.25
+                        });
+                    }
                 }
             }, 80);
             animTimers.push(t1);
@@ -1409,13 +1438,22 @@
                     })
                     .join("");
 
+                const emptyNoteHtml = data.daftar_pawang.length === 0
+                    ? `
+                        <div class="dispatch-idle">
+                            <strong>${escapeHtml(TXT.no_nearby_handler_title)}</strong>
+                            <p>${escapeHtml(TXT.no_nearby_handler_desc)}</p>
+                        </div>
+                    `
+                    : "";
+
                 statusBox.innerHTML = `
                     <div class="pawang-found-head">
                         <span>${escapeHtml(data.area_nama)}</span>
                         <span class="ready-meta">${escapeHtml(TXT.ready_count_fmt.replace("{n}", data.jumlah_tersedia))}</span>
                     </div>
                     ${heroHtml}
-                    ${listHtml ? `<div class="pawang-list">${listHtml}</div>` : ""}
+                    ${listHtml ? `<div class="pawang-list">${listHtml}</div>` : emptyNoteHtml}
                 `;
 
                 setCtaEnabled(

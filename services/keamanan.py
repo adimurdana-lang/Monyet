@@ -170,7 +170,7 @@ class ValidasiKeamanan:
     # ------------------------------------------
 
     def deteksi_area(self, lokasi: Lokasi) -> dict | None:
-        """Mengecek apakah koordinat masuk dalam radius Uluwatu atau Sangeh."""
+        """Mengecek apakah koordinat masuk dalam radius area wisata terdaftar."""
         for info in self.AREA_WISATA.values():
             jarak = lokasi.hitung_jarak_ke(info["pusat"])
             if jarak <= info["radius_meter"]:
@@ -180,6 +180,18 @@ class ValidasiKeamanan:
                     "jarak_pusat": jarak,
                 }
         return None
+
+    def dalam_area_terdaftar(self, lokasi: Lokasi, area_kode: str) -> bool:
+        """True jika koordinat berada di dalam radius area yang didaftarkan."""
+        info = self.AREA_WISATA.get((area_kode or "").lower())
+        if not info:
+            return False
+        return lokasi.hitung_jarak_ke(info["pusat"]) <= info["radius_meter"]
+
+    def jarak_maks_reveal(self, area_kode: str) -> float:
+        """Batas jarak maksimal (meter) antara pelapor dan pawang agar lokasi pawang boleh ditampilkan."""
+        info = self.AREA_WISATA.get((area_kode or "").lower())
+        return float(info["radius_meter"]) if info else 1000.0
 
     @staticmethod
     def buat_csrf_token() -> str:
