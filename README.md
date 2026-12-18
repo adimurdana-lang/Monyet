@@ -40,7 +40,7 @@ Aplikasi web ringan dengan arsitektur **Pemrograman Berorientasi Objek (OOP)** u
 - **Privasi Reveal Lokasi Pawang Berbasis Radius:** Lokasi dan daftar pawang **hanya ditampilkan** jika pengunjung berada di dalam area terdaftar **dan** posisi pawang aktif berada di dalam area tugas serta berjarak tidak melebihi radius area tersebut. Pawang yang sedang di luar area atau offline tidak pernah dibocorkan ke peta pengunjung.
 - **Form Pelaporan Cepat (< 30 Detik):** Nama panggilan pelapor, multi-pilih barang utama + tambahan (*tag removable* & input `Lainnya`), 12 warna pakaian + `Lainnya`, ciri/aksesori pakaian, patokan lokasi, serta maksimal **3 foto situasi** (kamera langsung / galeri) dengan auto-kompresi klien (Canvas) dan server (`Pillow`).
 - **Halaman Tunggal Terkunci Selama Aktif (`/status`):** Selama laporan `menunggu` atau `diproses`, pengunjung diarahkan otomatis ke `/status` dengan progres 3 tahap, pelacakan GPS dua arah, tombol **Minta pawang lain** (aktif setelah 20 menit), dan tombol **Batalkan laporan**.
-- **Nomor Angkat Layar Penuh:** Tiap laporan mendapat nomor 2 digit (`10–99`) dan warna layar kontras (`Kuning`, `Biru`, `Merah`, `Putih`) agar pawang langsung mengenali pelapor di keramaian.
+- **Nomor Angkat Layar Penuh:** Tiap laporan mendapat nomor 2 digit (`10-99`) dan warna layar kontras (`Kuning`, `Biru`, `Merah`, `Putih`) agar pawang langsung mengenali pelapor di keramaian.
 - **Riwayat Tanpa Data Pribadi (`/riwayat`):** Menampilkan daftar laporan 30 hari terakhir milik perangkat tersebut beserta modal linimasa (*Dilaporkan -> Pawang berangkat -> Selesai/Ditutup*) tanpa menyimpan nama, IP, koordinat, atau foto.
 - **Bilingual (ID / EN), Light / Dark Mode, & PWA:** Terjemahan penuh antarmuka + pesan server serta halaman cadangan offline (`/static/offline.html`).
 
@@ -138,7 +138,7 @@ classDiagram
 | **Geofencing & Proximity Reveal** | Haversine server-side menolak laporan di luar radius area (`Uluwatu 1500m`, `Sangeh 1000m`, `Undiksha 1000m`). Lokasi pawang hanya diungkap jika pawang berada di dalam area terdaftar dan berjarak `<= radius` dari pelapor; koordinat luar area disaring & dilepas otomatis. | [services/keamanan.py](services/keamanan.py), [services/sistem_pawang.py](services/sistem_pawang.py) |
 | **Identitas Per Perangkat** | Cookie session bertanda tangan menyimpan `perangkat_id` acak (30 hari) sehingga banyak pengunjung di Wi-Fi wisata / CGNAT tidak saling memblokir atau melihat laporan orang lain. | [app.py](app.py) |
 | **Privasi Status, Foto, & Riwayat** | Akses `/status/<id>` ditolak; `/status` & `/api/status` hanya mengembalikan laporan milik `perangkat_id` sesi. Foto disimpan di `DATA_DIR/uploads` (di luar `static/`) dan hanya dilayani lewat `/foto/<nama>` ke pemilik atau petugas area. | [app.py](app.py), [services/sistem_pawang.py](services/sistem_pawang.py) |
-| **Anti-Spam & Anti-Abuse** | Maks. 1 laporan aktif per perangkat (5 per IP), cooldown 120 detik, peringatan pembatalan 3–4x/jam, blokir perangkat 1 jam pada pembatalan ke-5, blokir 24 jam untuk laporan palsu, dan blokir IP hanya jika >= 3 perangkat darinya berulah. | [services/keamanan.py](services/keamanan.py) |
+| **Anti-Spam & Anti-Abuse** | Maks. 1 laporan aktif per perangkat (5 per IP), cooldown 120 detik, peringatan pembatalan 3-4x/jam, blokir perangkat 1 jam pada pembatalan ke-5, blokir 24 jam untuk laporan palsu, dan blokir IP hanya jika >= 3 perangkat darinya berulah. | [services/keamanan.py](services/keamanan.py) |
 | **Upload Foto Aman** | Batas raw 15 MB, validasi ekstensi & *magic bytes* (JPEG/PNG/WebP), proteksi *decompression bomb* (`MAX_IMAGE_PIXELS`), re-encode ulang & hapus metadata EXIF via Pillow. | [services/keamanan.py](services/keamanan.py) |
 | **Hardening Web & Autentikasi** | CSRF token pada seluruh `POST`/`DELETE` (termasuk rotasi saat login/logout), honeypot anti-bot, Jinja2 auto-escaping, parameterized SQL (`?`), lockout login berbasis DB (5x IP / 10x username selama 10 menit), CSP, `X-Frame-Options: DENY`, HSTS (produksi), `ProxyFix`, serta validasi whitelist host endpoint Web Push (anti-SSRF). | [app.py](app.py), [services/notifikasi.py](services/notifikasi.py) |
 
@@ -270,12 +270,12 @@ Salin [`.env.example`](.env.example) sebagai acuan konfigurasi environment varia
 | `VAPID_KONTAK` | Disarankan | Email/URL kontak pengelola untuk protokol Web Push (mis. `mailto:admin@domain.com`). |
 | `SIPAWANG_ENV` | Di non-Render | Set ke `production` untuk mengaktifkan mode produksi di luar Render. |
 
-### Opsi 1 — Render (Auto-Deploy via `render.yaml`)
+### Opsi 1: Render (Auto-Deploy via `render.yaml`)
 1. Hubungkan repository ini di [dashboard Render](https://dashboard.render.com/) melalui **New + -> Blueprint**.
 2. Render otomatis membaca [render.yaml](render.yaml), menghasilkan `FLASK_SECRET_KEY`, dan menjalankan `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4`.
 3. Isi variabel `PAWANG_PASSWORD_AWAL` di dashboard Render lalu deploy. *(Catatan: paket gratis Render bersifat ephemeral; gunakan persistent disk dan arahkan `DATA_DIR` agar database & foto tidak ter-reset saat redeploy.)*
 
-### Opsi 2 — PythonAnywhere
+### Opsi 2: PythonAnywhere
 1. Tarik update terbaru dan pasang dependensi sesuai versi Python yang aktif di tab **Web** (misalnya Python `3.12`):
    ```bash
    cd ~/Monyet

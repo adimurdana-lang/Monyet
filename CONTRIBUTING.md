@@ -1,4 +1,4 @@
-# Panduan Kontribusi — SiPawang Bali
+# Panduan Kontribusi: SiPawang Bali
 
 Terima kasih sudah berkontribusi pada **SiPawang Bali**. Ikuti panduan ringkas ini agar perubahan kode tetap bersih, aman, dan selaras dengan arsitektur proyek.
 
